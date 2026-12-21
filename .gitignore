@@ -1,0 +1,50 @@
+# Build directories
+build/
+bin/
+obj/
+out/
+Debug/
+Release/
+x64/
+x86/
+
+# Visual Studio
+.vs/
+*.sln
+*.vcxproj.user
+*.suo
+*.user
+
+# Compiled C++
+*.obj
+*.o
+*.exe
+*.dll
+*.lib
+*.pdb
+*.ilk
+*.bat
+
+# CUDA
+*.cubin
+*.fatbin
+*.ptx
+*.cudafe*
+*.gpu
+*.compute_*
+
+# IDE
+.vscode/
+.idea/
+
+# Dependencies (third-party source folders)
+imgui-1.91.1/
+glad/
+glfw-3.4.bin.WIN64/
+glm-1.0.2/
+
+
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
