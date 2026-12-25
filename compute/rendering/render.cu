@@ -585,7 +585,7 @@ bool render()
 
         return true;
     }
-   
+   return true;
 }
 
 

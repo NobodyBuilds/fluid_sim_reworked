@@ -92,6 +92,7 @@ __global__ void fillgrid(int n,float cellsize,float4* pos,cell* grid){
 
     //prevent the count from growing to help preventing future errors
     if(grid[cell_idx].count >= MAX_PARTICLES_PER_CELL){
+        printf("increase max particle per cell");
         grid[cell_idx].count= MAX_PARTICLES_PER_CELL;
     }
     //after atomic add ,i think we wont have rc
@@ -108,7 +109,7 @@ __global__ void clearcellcounts(int n,cell* grid){
     grid[i].count=0;
 }
 
-__global__ void apply_pridected_pos(int n,float dt,float4* pos,float4* vel){
+__global__ void apply_pridected_pos(int n,float dt,float4* pos,float4* pos_out,float4* vel){
     int i =blockIdx.x*blockDim.x +threadIdx.x;
     if(i>= n)return;
 
@@ -119,7 +120,7 @@ __global__ void apply_pridected_pos(int n,float dt,float4* pos,float4* vel){
     float y = p.y + v.y *dt;
     float z = p.z + v.z *dt;
 
-    pos[i]=p;
+    pos_out[i]=make_float4(x,y,z,p.w);
 }
 
 void build_grid(float cellsize,float dt){
@@ -134,5 +135,5 @@ void build_grid(float cellsize,float dt){
     blocks=(settings.count+1023)/1024;
     fillgrid<<<blocks,threads>>>(settings.count,cellsize,positions,grid);
 
-    apply_pridected_pos<<<blocks,threads>>>(settings.count,dt,positions,velocity);
+    apply_pridected_pos<<<blocks,threads>>>(settings.count,dt,positions,positions_sorted,velocity);
 }

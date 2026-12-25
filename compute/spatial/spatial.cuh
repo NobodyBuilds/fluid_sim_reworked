@@ -1,6 +1,6 @@
 #pragma once
 #include "state.cuh"
-#define MAX_PARTICLES_PER_CELL 64
+#define MAX_PARTICLES_PER_CELL 256
 struct cell
 {
     int count;                             // Number of particles in this cell of the grid

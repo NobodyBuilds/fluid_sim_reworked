@@ -263,9 +263,9 @@ void fluidfuctions(float d_cellsize, float deltaTime)
 
     int blocks = (settings.count + 256 - 1) / 256;
 
-    computeDensity<<<blocks, THREADS>>>(d_cellsize, positions, velocity, grid);
+    computeDensity<<<blocks, THREADS>>>(d_cellsize, positions_sorted, velocity, grid);
 
-    computePressure<<<blocks, THREADS>>>(d_cellsize, positions, accelration, velocity, grid, ncount, xsph_delta);
+    computePressure<<<blocks, THREADS>>>(d_cellsize, positions_sorted, accelration, velocity, grid, ncount, xsph_delta);
 
     scatterarray<<<blocks, THREADS>>>(settings.count, deltaTime, accelration_sorted, accelration, velocity, xsph_delta);
 }
