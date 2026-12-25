@@ -18,8 +18,7 @@
 #include <chrono>
 #include "camera.h"
 #include "render.cuh"
-#define _USE_MATH_DEFINES
-#include "spatial.cuh"
+#include "compute/spatial/spatial.cuh"
 #include "mem.cuh"
 #include "state.cuh"
 #include "floor.cuh"
@@ -27,6 +26,7 @@
 #include "particle.cuh"
 #include "compute.h"
 #include "buttons.h"
+#define _USE_MATH_DEFINES
 FluidRenderer fluidRenderer;
 
 
@@ -354,9 +354,8 @@ float y, p;
 
 void restartSimulation()
 {
-    settings.first_grid_build = true;
     settings.count = settings.totalBodies;
-    freeDynamicGrid();
+    freegrid();
     settings.samplecount = 0;
     freegpu();
     syncstruct();
@@ -365,7 +364,7 @@ void restartSimulation()
         printf("Failed to allocate GPU memory for %d particles\n", settings.maxparticles);
         
     }
-    if (!initDynamicGrid(settings.maxparticles))
+    if (!initlizegrid(settings.h*settings.cellSize))
     {
         printf("Failed to allocate dynamic grid for %d particles\n", settings.maxparticles);
         freegpu();
@@ -903,7 +902,7 @@ int main()
         printf("Failed to initialize GPU memory. Exiting.\n");
         return -1;
     }
-    if (!initDynamicGrid(settings.maxparticles))
+    if (!initlizegrid(settings.h*settings.cellSize))
     {
         printf("Failed to initialize dynamic grid. Exiting.\n");
         freegpu();
@@ -1013,7 +1012,7 @@ int main()
             }
             
         }
-        render();
+        if(!render()) return;
 
       
         glClearColor(settings.bgColorR, settings.bgColorG, settings.bgColorB, 1.0f);

@@ -18,7 +18,8 @@
 #include "imgui_impl_opengl3.h"
 #include <algorithm>
 #include "settings.cuh"
-#include "compute.h"
+#include "render.cuh"
+#include "state.cuh"
 #include "main.h"
 #include "floor.cuh"
 #include<glm/glm.hpp>
@@ -781,8 +782,6 @@ static void DrawRenderContent()
 		ImGui::DragFloat("Density Offset##vrdenoff", &settings.densityoffset, 0.001f, 0.f, 1.f, "%.3f"); SYNC;
 
 		ImGui::DragFloat("step size##vrstp", &settings.stepsize, 0.001f, 0.01f, 1.f, "%.3f"); SYNC;
-
-		ImGui::DragFloat("depth factor", &settings.depth, 0.001f, 0.01f, 10.f, "%.3f"); SYNC;
 
 
         ImGui::Spacing();

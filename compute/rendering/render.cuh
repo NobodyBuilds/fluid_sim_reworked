@@ -1,6 +1,12 @@
 #pragma once
 #include <cuda_runtime.h>
-#include "compute.h"
+
+bool registerGLBuffer(unsigned int vboId);
+void unregisterGLBuffer();
+void initraymarch(unsigned int rayPBO, unsigned int rayTex);
+void unregisterraymarch();
+bool render();
+void reallocgrid();
 
 struct GLVertex
 {

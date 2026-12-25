@@ -2,6 +2,7 @@
 #include <cuda_runtime.h>
 #include <cuda.h>
 #include <iostream>
+#include "spatial/spatial.cuh"
 
 float4* positions = nullptr;
 float4* velocity = nullptr;
@@ -70,7 +71,6 @@ data h{};
    
 	h.densityoffset = settings.densityoffset;
     h.stepsize = settings.stepsize;
-	h.depth = settings.depth;
     h.extinctionR = settings.extinctionR;
     h.extinctionG = settings.extinctionG;
     h.extinctionB = settings.extinctionB;
@@ -82,7 +82,12 @@ data h{};
 	h.col4 = make_float3(settings.color4R, settings.color4G, settings.color4B);
 	h.centerx = (settings.floorbounx+(settings.floorboun_x))/2.0f;
 	h.centerz = (settings.floorbounz+(settings.floorboun_z))/2.0f;
-    
+    h.grid_cellx=grid_cellx;
+    h.grid_celly=grid_celly;
+    h.grid_cellz=grid_cellz;
+	h.total_cells=total_cells;
+
+
 	cudaMemcpyToSymbol(d, &h, sizeof(data));
 
 }

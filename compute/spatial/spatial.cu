@@ -3,230 +3,122 @@
 #include <iostream>
 #include <cub/cub.cuh>
 #include "spatial.cuh"
+#include "src/settings.cuh"
 
-int *d_cellStart = nullptr;
-int *d_cellEnd = nullptr;
-int *d_particleHash = nullptr;
-int *d_particleIndex = nullptr;
-int HASH_TABLE_SIZE = 0;
-void *d_sortTempStorage = nullptr;
-size_t sortTempBytes = 0;
-int *d_particleHash_alt = nullptr;
-int *d_particleIndex_alt = nullptr;
-
-extern "C" bool initDynamicGrid(int maxParticles)
+bool initlizegrid(float cellsize)
 {
-    HASH_TABLE_SIZE = 1;
-    while (HASH_TABLE_SIZE < maxParticles * 2)
-        HASH_TABLE_SIZE <<= 1;
+    // calulate grid dimensions
 
-    if (!geterror("cell start malloc", cudaMalloc(&d_cellStart, HASH_TABLE_SIZE * sizeof(int))))
+    grid_dimx = settings.maxX - settings.minX; // bounding box sizes
+    grid_dimy = settings.maxY - settings.minY;
+    grid_dimz = settings.maxz - settings.minZ;
+
+    // calc cells in a dimensions
+    grid_cellx = ceilf(grid_dimx / cellsize);
+    grid_celly = ceilf(grid_dimy / cellsize);
+    grid_cellz = ceilf(grid_dimz / cellsize);
+
+    total_cells = (size_t)grid_cellx * grid_celly * grid_cellz;
+
+    if (!geterror("grid malloc", cudaMalloc(&grid, total_cells * sizeof(cell))))
         return false;
-    if (!geterror(" cell end malloc ", cudaMalloc(&d_cellEnd, HASH_TABLE_SIZE * sizeof(int))))
-        return false;
-    if (!geterror(" particle hash malloc ", cudaMalloc(&d_particleHash, maxParticles * sizeof(int))))
-        return false;
-    if (!geterror(" particle index malloc ", cudaMalloc(&d_particleIndex, maxParticles * sizeof(int))))
+
+    if (!geterror("grid memset", cudaMemset(grid, 0, total_cells * sizeof(cell))))
         return false;
 
-    cudaMemset(d_cellStart, -1, HASH_TABLE_SIZE * sizeof(int));
-    cudaMemset(d_cellEnd, -1, HASH_TABLE_SIZE * sizeof(int));
-
-    cudaMalloc(&d_particleHash_alt, maxParticles * sizeof(int));
-    cudaMalloc(&d_particleIndex_alt, maxParticles * sizeof(int));
-
-    cub::DeviceRadixSort::SortPairs(
-        nullptr, sortTempBytes,
-        (int *)nullptr, (int *)nullptr,
-        (int *)nullptr, (int *)nullptr,
-        maxParticles);
-
-    cudaMalloc(&d_sortTempStorage, sortTempBytes);
+    syncstruct();
 
     return true;
 }
-extern "C" void freeDynamicGrid()
-{
-    // cudaFree(d_hashTable);
-    cudaFree(d_cellStart);
-    cudaFree(d_cellEnd);
-    cudaFree(d_particleHash);
-    cudaFree(d_particleIndex);
-
-    cudaFree(d_particleHash_alt);
-    cudaFree(d_particleIndex_alt);
-    cudaFree(d_sortTempStorage);
-    d_particleHash_alt = nullptr;
-    d_particleIndex_alt = nullptr;
-    d_sortTempStorage = nullptr;
-    sortTempBytes = 0;
-
-    d_cellStart = nullptr;
-    d_cellEnd = nullptr;
-    d_particleHash = nullptr;
-    d_particleIndex = nullptr;
+void freegrid(){
+    cudaFree(grid);
 }
 
-__global__ void computeHashKernel(
-    int numParticles,
-    float cellSize,
-    const float4 *__restrict__ pos,
-    int *particleHash,
-    int *particleIndex,
-    int hs)
+__device__ int getcellfrompos(float4 pos, float cellsize)
 {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= numParticles)
-        return;
+    float localx = pos.x - d.minX;
+    float localy = pos.y - d.minY;
+    float localz = pos.z - d.minZ;
 
-    float x = pos[i].x;
-    float y = pos[i].y;
-    float z = pos[i].z;
+    int ix = floorf(localx / cellsize);
+    int iy = floorf(localy / cellsize);
+    int iz = floorf(localz / cellsize);
 
-    // Check for NaN
-    if (isnan(x) || isnan(y) || isnan(z))
-    {
-        particleHash[i] = 0xFFFFFFFF; // Invalid hash
-        particleIndex[i] = i;
-        printf("WARNING nan positions\n");
-        return;
-    }
+    if (ix < 0 || ix >= d.grid_cellx ||
+        iy < 0 || iy >= d.grid_celly ||
+        iz < 0 || iz >= d.grid_cellz)
+        return -1;
 
-    // Compute hash
-    unsigned int hash = getHashFromPos(x, y, z, cellSize, hs);
-
-    particleHash[i] = hash;
-    particleIndex[i] = i; // Store original index
+    return ix + iy * d.grid_cellx + iz * d.grid_cellx * d.grid_celly;
+}
+__device__ int getcellidx(int3 n){
+     if (n.x < 0 || n.x >= d.grid_cellx ||
+        n.y < 0 || n.y >= d.grid_celly ||
+        n.z < 0 || n.z >= d.grid_cellz)
+        return -1;
+    return n.x +n.y* d.grid_cellx +n.z *d.grid_cellx*d.grid_celly;
 }
 
-__global__ void findCellBoundariesKernel(
-    int numParticles,
-    int *particleHash,
-    int *cellStart,
-    int *cellEnd)
-{
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= numParticles)
-        return;
+__device__ int3 getcellcords(float4 pos,float cellsize){
+    float localx = pos.x - d.minX;
+    float localy = pos.y - d.minY;
+    float localz = pos.z - d.minZ;
 
-    unsigned int hash = particleHash[i];
+    int ix = floorf(localx / cellsize);
+    int iy = floorf(localy / cellsize);
+    int iz = floorf(localz / cellsize);
 
-    unsigned int prevHash = (i > 0) ? particleHash[i - 1] : 0xFFFFFFFF;
+   
 
-    if (hash != prevHash)
-    {
-        // Start of new cell
-        cellStart[hash] = i;
-        if (i > 0)
-        {
-            cellEnd[prevHash] = i;
-        }
-    }
-
-    if (i == numParticles - 1)
-    {
-        cellEnd[hash] = numParticles;
-    }
-}
-__global__ void reorderParticlesKernel(
-    int n, float dt,
-    const int *__restrict__ sortedIndex, // d_particleIndex (after CUB sort)
-    const float4 *__restrict__ posIn,
-    const float4 *__restrict__ velIn,
-    const float4 *__restrict__ aclIn,
-
-    float4 *posOut,
-    float4 *velOut,
-    float4 *aclOut
-
-)
-{
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n)
-        return;
-
-    int src = sortedIndex[i]; // where this particle CAME from in the original array
-    float4 pi = __ldg(&posIn[src]);
-    float4 vi = __ldg(&velIn[src]);
-    float4 ai = __ldg(&aclIn[src]);
-    // using pridicted positiopn into sorted arrays for density and pressure kernel  and help in stability
-    // directly writeing to sorted arrays to avoid extra copy and also we will be using predicted position for density and pressure calculation which will help in stability
-    float px = pi.x + vi.x * dt;
-    float py = pi.y + vi.y * dt;
-    float pz = pi.z + vi.z * dt;
-
-    posOut[i] = {px, py, pz, pi.w};
-    velOut[i] = vi;
-    aclOut[i] = ai;
+    return {ix,iy,iz};
 }
 
-__global__ void clearActiveCellsKernel(
-    int numParticles,
-    const int *__restrict__ particleHash, // sorted hashes from LAST frame
-    int *cellStart,
-    int *cellEnd)
-{
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= numParticles)
-        return;
+__global__ void fillgrid(int n,float cellsize,float4* pos,cell* grid){
 
-    // Each thread clears its own hash bucket.
-    // Duplicate writes (multiple particles same cell) are harmless — idempotent.
-    unsigned int h = (unsigned int)particleHash[i];
-    cellStart[h] = -1;
-    cellEnd[h] = -1;
+    int i=blockIdx.x*blockDim.x+threadIdx.x;
+    if(i>=n)return;
+
+    //get cell idx
+    int cell_idx =getcellfrompos(pos[i],cellsize);
+    if(cell_idx==-1)return;
+    //increase the count
+    int slot =atomicAdd(&grid[cell_idx].count,1);
+
+
+    if(slot>= MAX_PARTICLES_PER_CELL){
+        printf("insufficeint slot in cell for particle index \n");
+        return;
+    }
+
+    //prevent the count from growing to help preventing future errors
+    if(grid[cell_idx].count >= MAX_PARTICLES_PER_CELL){
+        grid[cell_idx].count= MAX_PARTICLES_PER_CELL;
+    }
+    //after atomic add ,i think we wont have rc
+    grid[cell_idx].particle_index[slot]=i;
+
+
+
 }
 
-void buildDynamicGrid(
+__global__ void clearcellcounts(int n,cell* grid){
+    int i =blockIdx.x*blockDim.x+threadIdx.x;
+    if(i>=n)return;
 
-    float cellSize,
-    const float4 *__restrict__ pos, float dt
+    grid[i].count=0;
+}
 
-)
-{
-    int blocks = (settings.count + THREADS - 1) / THREADS;
-    int numParticles = settings.count;
-    if (numParticles <= 0)
-    {
-        printf("WARNING: buildDynamicGrid called with %d particles\n", numParticles);
-        return;
-    }
 
-    if (settings.first_grid_build)
-    {
-        cudaMemset(d_cellStart, -1, HASH_TABLE_SIZE * sizeof(int));
-        cudaMemset(d_cellEnd, -1, HASH_TABLE_SIZE * sizeof(int));
-        settings.first_grid_build = false;
-    }
-    else
-    {
-        // d_particleHash still holds last frame's sorted hashes — perfect
-        clearActiveCellsKernel<<<blocks, THREADS>>>(
-            numParticles, d_particleHash, d_cellStart, d_cellEnd);
-    }
-    computeHashKernel<<<blocks, THREADS>>>(numParticles, cellSize, pos, d_particleHash, d_particleIndex, HASH_TABLE_SIZE);
+void build_grid(float cellsize){
 
-    // sorting
+    //reset count
+    int threads= total_cells >1024?1024:total_cells;
+    int blocks= (total_cells + threads-1)/threads;
+    clearcellcounts<<<blocks,threads>>>(total_cells,grid);
 
-    cub::DeviceRadixSort::SortPairs(
-        d_sortTempStorage, sortTempBytes,
-        d_particleHash, d_particleHash_alt,
-        d_particleIndex, d_particleIndex_alt,
-        settings.count);
-    std::swap(d_particleHash, d_particleHash_alt);
-    std::swap(d_particleIndex, d_particleIndex_alt);
 
-    if (d_particleHash == nullptr || d_particleIndex == nullptr)
-    {
-        printf("ERROR: Null pointers in grid sort!\n");
-        return;
-    }
+    threads=1024;
+    blocks=(settings.count+1023)/1024;
+    fillgrid<<<blocks,threads>>>(settings.count,cellsize,positions,grid);
 
-    findCellBoundariesKernel<<<blocks, THREADS>>>(numParticles, d_particleHash, d_cellStart, d_cellEnd);
-    // sorteding arrays
-    reorderParticlesKernel<<<blocks, THREADS>>>(
-        numParticles, dt,
-        d_particleIndex,                  // tells us: sorted slot i came from original slot src
-        positions, velocity, accelration, // source
-        positions_sorted, velocity_sorted, accelration_sorted);
 }
