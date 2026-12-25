@@ -22,7 +22,7 @@ inline size_t total_cells=0;
 
 bool initlizegrid(float cellsize);
 void freegrid();
-void build_grid(float cellsize);
+void build_grid(float cellsize,float dt);
 __device__ int3 getcellcords(float4 pos,float cellsize);
  __device__ int getcellfrompos(float4 pos, float cellsize);
 __device__ int getcellidx(int3 n);

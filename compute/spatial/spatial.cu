@@ -108,8 +108,21 @@ __global__ void clearcellcounts(int n,cell* grid){
     grid[i].count=0;
 }
 
+__global__ void apply_pridected_pos(int n,float dt,float4* pos,float4* vel){
+    int i =blockIdx.x*blockDim.x +threadIdx.x;
+    if(i>= n)return;
 
-void build_grid(float cellsize){
+    float4 p =pos[i];
+    float4 v =vel[i];
+
+    float x = p.x + v.x *dt;
+    float y = p.y + v.y *dt;
+    float z = p.z + v.z *dt;
+
+    pos[i]=p;
+}
+
+void build_grid(float cellsize,float dt){
 
     //reset count
     int threads= total_cells >1024?1024:total_cells;
@@ -121,4 +134,5 @@ void build_grid(float cellsize){
     blocks=(settings.count+1023)/1024;
     fillgrid<<<blocks,threads>>>(settings.count,cellsize,positions,grid);
 
+    apply_pridected_pos<<<blocks,threads>>>(settings.count,dt,positions,velocity);
 }

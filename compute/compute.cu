@@ -42,7 +42,7 @@ extern "C" void computephysics(float dt)
 
             if (settings.sph)
             {
-               build_grid(d_cellsize);
+               build_grid(d_cellsize,deltaTime);
 
                 fluidfuctions(d_cellsize,deltaTime);
 
