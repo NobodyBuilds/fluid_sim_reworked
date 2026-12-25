@@ -4,76 +4,37 @@
 #include <cub/cub.cuh>
 #include "spatial.cuh"
 
-struct HashCell
-{
-    int count;                             // Number of particles in this cell
-    int particles[MAX_PARTICLES_PER_CELL]; // Particle indices
-};
-static int *d_cellStart = nullptr;
-static int *d_cellEnd = nullptr;
-static int *d_particleHash = nullptr;
-static int *d_particleIndex = nullptr;
-
-__device__ __host__ inline unsigned int spatialHash(int ix, int iy, int iz, int HASH_TABLE_SIZE)
-{
-
-    const unsigned int p1 = 73856093;
-    const unsigned int p2 = 19349663;
-    const unsigned int p3 = 83492791;
-
-    unsigned int hash = ((unsigned int)ix * p1) ^
-                        ((unsigned int)iy * p2) ^
-                        ((unsigned int)iz * p3);
-
-    return hash & (HASH_TABLE_SIZE - 1);
-}
-
-__device__ __host__ inline void getCell(float x, float y, float z,
-                                        float cellSize,
-                                        int &ix, int &iy, int &iz)
-{
-    ix = (int)floorf(x / cellSize);
-    iy = (int)floorf(y / cellSize);
-    iz = (int)floorf(z / cellSize);
-}
-
-__device__ __host__ inline unsigned int getHashFromPos(float x, float y, float z,
-                                                       float cellSize, int hs)
-{
-    int ix, iy, iz;
-    getCell(x, y, z, cellSize, ix, iy, iz);
-    return spatialHash(ix, iy, iz, hs);
-}
+int *d_cellStart = nullptr;
+int *d_cellEnd = nullptr;
+int *d_particleHash = nullptr;
+int *d_particleIndex = nullptr;
+int HASH_TABLE_SIZE = 0;
+void *d_sortTempStorage = nullptr;
+size_t sortTempBytes = 0;
+int *d_particleHash_alt = nullptr;
+int *d_particleIndex_alt = nullptr;
 
 extern "C" bool initDynamicGrid(int maxParticles)
 {
-    // using maxpartcles which are 2-5X total particles for emiiter to work and dynamic add or remove particles
     HASH_TABLE_SIZE = 1;
     while (HASH_TABLE_SIZE < maxParticles * 2)
         HASH_TABLE_SIZE <<= 1;
-    //  size_t hashTableBytes = HASH_TABLE_SIZE * sizeof(HashCell);
 
-    // cudaMalloc(&d_hashTable, hashTableBytes);
-    cudaMalloc(&d_cellStart, HASH_TABLE_SIZE * sizeof(int));
-    cudaMalloc(&d_cellEnd, HASH_TABLE_SIZE * sizeof(int));
-    cudaMalloc(&d_particleHash, maxParticles * sizeof(int));
-    cudaMalloc(&d_particleIndex, maxParticles * sizeof(int));
-
-    cudaError_t err = cudaGetLastError();
-    if (err != cudaSuccess)
-    {
-        printf("ERROR: CUDA allocation failed: %s\n", cudaGetErrorString(err));
+    if (!geterror("cell start malloc", cudaMalloc(&d_cellStart, HASH_TABLE_SIZE * sizeof(int))))
         return false;
-    }
-    // Initialize
-    //  cudaMemset(d_hashTable, 0, hashTableBytes);
+    if (!geterror(" cell end malloc ", cudaMalloc(&d_cellEnd, HASH_TABLE_SIZE * sizeof(int))))
+        return false;
+    if (!geterror(" particle hash malloc ", cudaMalloc(&d_particleHash, maxParticles * sizeof(int))))
+        return false;
+    if (!geterror(" particle index malloc ", cudaMalloc(&d_particleIndex, maxParticles * sizeof(int))))
+        return false;
+
     cudaMemset(d_cellStart, -1, HASH_TABLE_SIZE * sizeof(int));
     cudaMemset(d_cellEnd, -1, HASH_TABLE_SIZE * sizeof(int));
 
     cudaMalloc(&d_particleHash_alt, maxParticles * sizeof(int));
     cudaMalloc(&d_particleIndex_alt, maxParticles * sizeof(int));
 
-    // correct dry run — all nullptr, just getting the size
     cub::DeviceRadixSort::SortPairs(
         nullptr, sortTempBytes,
         (int *)nullptr, (int *)nullptr,
@@ -82,12 +43,6 @@ extern "C" bool initDynamicGrid(int maxParticles)
 
     cudaMalloc(&d_sortTempStorage, sortTempBytes);
 
-    err = cudaGetLastError();
-    if (err != cudaSuccess)
-    {
-        printf("ERROR: CUDA sort temp allocation failed: %s\n", cudaGetErrorString(err));
-        return false;
-    }
     return true;
 }
 extern "C" void freeDynamicGrid()
@@ -237,11 +192,11 @@ void buildDynamicGrid(
         return;
     }
 
-    if (settings.ff)
+    if (settings.first_grid_build)
     {
         cudaMemset(d_cellStart, -1, HASH_TABLE_SIZE * sizeof(int));
         cudaMemset(d_cellEnd, -1, HASH_TABLE_SIZE * sizeof(int));
-        settings.ff = false;
+        settings.first_grid_build = false;
     }
     else
     {

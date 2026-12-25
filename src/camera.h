@@ -1,4 +1,4 @@
-#include <D:\glm-1.0.2\glm\gtc\type_ptr.hpp>
+#include <glm\gtc\type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/glm.hpp>
 inline const unsigned int screenWidth = 1800;

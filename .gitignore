@@ -24,6 +24,7 @@ x86/
 *.pdb
 *.ilk
 *.bat
+!/build_cuda.bat
 
 # CUDA
 *.cubin

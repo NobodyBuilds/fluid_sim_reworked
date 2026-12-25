@@ -121,7 +121,7 @@ struct param {
 	int z = (int)ceil((maxz - minZ) / voxelSize);
 	
 	
-	int totalBodies = 60000;
+	int totalBodies = 100;
 	int maxparticles = totalBodies * 5;
 	int count = totalBodies;
 	int min_n, max_n, avg_n = 0;
@@ -135,7 +135,7 @@ struct param {
 	int blurMaxRadius = 32;    
 	int cframe = 30;// screen-space pixel radius cap
 
-	bool sph = true;
+	bool sph = false;
 	bool pause = true;
 	bool heateffect = true;
 	bool addParticle = false;
@@ -147,7 +147,7 @@ struct param {
 	bool h_cob;
 	bool gui = true;
 	bool movingbox = false;
-	bool ff = true;
+	bool first_grid_build = true;
 	bool turbulence = false;
 	bool aipressure = false;
 	bool tunepresssure = false;

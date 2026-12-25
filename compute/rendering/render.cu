@@ -513,16 +513,10 @@ __global__ void reymarch(uchar4* output,float* grid,int sw,int sh,
             settings.fixedDt, settings.cold, settings.size, settings.particlecolorR, settings.particlecolorG, settings.particlecolorB);
     cudaGraphicsUnmapResources(1, &g_vboResource, 0);
     }
-}
 
-void raymarchingrender() {
 
-    int blocks = (settings.count + THREADS - 1) / THREADS;
-    if (blocks <= 0)
-        return;
 
-    if (settings.shaderType == 2) {
-        if (settings.shaderType == 2) {
+     if (settings.shaderType == 2) {
             if (!voxelgrid || !rayPBOResource)
                 return;
 
@@ -573,8 +567,10 @@ void raymarchingrender() {
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
             return;
         }
-    }
 }
+
+
+
 
  void reallocgrid() {
     settings.x = (int)ceilf((settings.maxX - settings.minX) / settings.voxelSize);

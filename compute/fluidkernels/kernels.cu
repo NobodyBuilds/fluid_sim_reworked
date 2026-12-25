@@ -2,7 +2,7 @@
 #include "spatial.cuh"
 #include "helpers.cuh"
 #include "state.cuh"
-
+#include "kernels.cuh"
 
 
 __global__ void computeDensity(float cellSize,float4 *pos,float4 *vel,int hs,const int *__restrict__ cellstart,const int *__restrict__ cellend,const int *__restrict__ particleindex)
@@ -295,4 +295,34 @@ __global__ void scatterarray(int numParticles,float dt,float4* aclin,float4* acl
   vel[org] += v;
   
 
+}
+
+
+
+
+void fluidfuctions(float d_cellsize ,float deltaTime){
+
+
+    int blocks = (settings.count +256-1)/256;
+
+      computeDensity<<<blocks, THREADS>>>( d_cellsize, positions_sorted, velocity_sorted, HASH_TABLE_SIZE, d_cellStart, d_cellEnd, d_particleIndex);
+
+
+
+               
+
+
+
+
+
+                
+                    computePressure << <blocks, THREADS >> > (d_cellsize, positions_sorted, accelration_sorted, velocity_sorted, HASH_TABLE_SIZE, d_cellStart, d_cellEnd, d_particleIndex, ncount, xsph_delta);
+                
+
+               
+
+
+                scatterarray << <blocks, THREADS >> > (settings.count, deltaTime, accelration_sorted, accelration, velocity, d_particleIndex,xsph_delta);
+
+           
 }

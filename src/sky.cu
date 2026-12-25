@@ -1,7 +1,12 @@
+#ifdef _WIN32
+#include <Windows.h>
+#endif
+
 #include<iostream>
 #include<glad/glad.h>
 #include<algorithm>
 #include"sky.h"
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -10,8 +15,26 @@
 
 SkyRenderer sky;
          
-GLuint loadShaderProgram(const char* vertPath, const char* fragPath) {
-    auto readFile = [](const char* path) {
+static std::filesystem::path shaderDirectory() {
+#ifdef _WIN32
+    std::wstring executablePath(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, executablePath.data(),
+                                            static_cast<DWORD>(executablePath.size()));
+    if (length > 0 && length < executablePath.size()) {
+        executablePath.resize(length);
+        const auto directory = std::filesystem::path(executablePath).parent_path();
+        if (std::filesystem::exists(directory / "sky.vert") &&
+            std::filesystem::exists(directory / "sky.frag")) {
+            return directory;
+        }
+    }
+#endif
+    return "src";
+}
+
+static GLuint loadShaderProgram(const std::filesystem::path& vertPath,
+                                const std::filesystem::path& fragPath) {
+    auto readFile = [](const std::filesystem::path& path) {
         std::ifstream f(path);
         std::stringstream ss;
         ss << f.rdbuf();
@@ -63,7 +86,8 @@ void SkyRenderer::init() {
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
     glEnableVertexAttribArray(0);
 
-    m_Shader = loadShaderProgram("D:\\visual_studio\\fluid_sim\\fluid_sim\\sky.vert", "D:\\visual_studio\\fluid_sim\\fluid_sim\\sky.frag");
+    const auto directory = shaderDirectory();
+    m_Shader = loadShaderProgram(directory / "sky.vert", directory / "sky.frag");
 }
 
 void setUniform(GLuint shader, const char* name, const glm::mat4& mat) {

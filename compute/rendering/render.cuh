@@ -1,5 +1,6 @@
 #pragma once
 #include <cuda_runtime.h>
+#include "compute.h"
 
 struct GLVertex
 {
@@ -9,11 +10,6 @@ struct GLVertex
     float ox, oy;
     float wx, xy, xz;
 };
-
-void  registerGLBuffer(unsigned int vboId);
-
-
-void nregisterGLBuffer();
 
 __global__ void packToVBOKernel(
     int n,

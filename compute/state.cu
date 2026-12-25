@@ -15,16 +15,17 @@ int* ncount = nullptr;
 float3* xsph_delta = nullptr;
 
 
-int HASH_TABLE_SIZE = 0;
 
-int* d_cellStart = nullptr;
-int* d_cellEnd = nullptr;
-int* d_particleIndex = nullptr;
+int* d_cob = nullptr;
+
+size_t free_mem = 0;
+size_t total_mem = 0;
 
 float* voxelgrid = nullptr;
 
 
 __constant__ data d;
+data h{};
 
 
  

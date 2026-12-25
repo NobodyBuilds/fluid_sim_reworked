@@ -1,14 +1,12 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
-
-#include <D:\glm-1.0.2\glm\gtc\type_ptr.hpp>
-#include <D:\glm-1.0.2\glm\gtc\matrix_transform.hpp>
-
+#include  <glm\gtc\type_ptr.hpp>
+#include <glm\gtc\matrix_transform.hpp>
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
-
 #include "fluid_renderer.h"
+#include "main.h"
 #include "ui.h"
 #include <string>
 #include <iostream>
@@ -18,19 +16,17 @@
 #include <optional>
 #include <functional>
 #include <chrono>
-#include <unordered_map>
-#include "settings.cuh"
-#include "compute.h"
-#include "main.h"
-
-#include "buttons.h"
-#include "floor.cuh"
-#include"sky.h"
 #include "camera.h"
+#include "render.cuh"
 #define _USE_MATH_DEFINES
-
-
-
+#include "spatial.cuh"
+#include "mem.cuh"
+#include "state.cuh"
+#include "floor.cuh"
+#include "sky.h"
+#include "particle.cuh"
+#include "compute.h"
+#include "buttons.h"
 FluidRenderer fluidRenderer;
 
 
@@ -42,15 +38,6 @@ static double fuc_ms_avg = 0.0;
 static int fuc_samples = 0;
 
 
-
-struct GLVertex
-{
-    float px, py, pz;     // world position
-    float radius;         // radius in screen pixels
-    float cr, cg, cb, ca; // color
-    float ox, oy;
-    float wx, xy, xz;
-};
 
 // CHANGE: OpenGL resources
 GLuint vao = 0, vbo = 0;
@@ -367,7 +354,7 @@ float y, p;
 
 void restartSimulation()
 {
-    settings.ff = true;
+    settings.first_grid_build = true;
     settings.count = settings.totalBodies;
     freeDynamicGrid();
     settings.samplecount = 0;

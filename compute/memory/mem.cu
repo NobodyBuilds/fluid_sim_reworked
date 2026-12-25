@@ -3,7 +3,7 @@
 #include <cuda_runtime.h>
 #include <iostream>
 
-bool initmem(int count)
+bool initgpu(int count)
 {
 
   if (!geterror("position alloc", cudaMalloc(&positions, count * sizeof(float4))))
@@ -36,7 +36,7 @@ bool initmem(int count)
   return true;
 }
 
-void freemem()
+void freegpu()
 {
 
   cudaFree(positions);
