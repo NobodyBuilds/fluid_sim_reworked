@@ -104,41 +104,73 @@ __global__ void fillgrid(int n, float cellsize, float4 *pos, int *particlecell, 
     particleindex[i] = i;
 }
 
-__global__ void apply_pridected_pos(int n, float dt, float4 *pos, float4 *pos_out, float4 *vel)
+__global__ void apply_pridected_pos(int n, float dt,const float4* __restrict__ pos, float4* posout, const float4* __restrict__ vel, float4 *velout,const float4* __restrict__ accl,float4* acclout,const int* __restrict__ sortsrc)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
-
-    float4 p = pos[i];
-    float4 v = vel[i];
+    int src =sortsrc[i];
+    float4 p = pos[src];
+    float4 v = vel[src];
+    float4 a =accl[src];
 
     float x = p.x + v.x * dt;
     float y = p.y + v.y * dt;
     float z = p.z + v.z * dt;
 
-    pos_out[i] = make_float4(x, y, z, p.w);
+    posout[i] = make_float4(x, y, z, p.w);
+    velout[i]=v;
+    acclout[i]=a;
 }
 
+__global__ void setbounds(int n, int *cells, int *startidx, int *endidx)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
 
+    if (i >= n)
+        return;
 
+    int c = cells[i];
+
+    if (c < 0 || c >= n)
+        return;
+
+    if (i == 0 || cells[i - 1] != c)
+    {
+        startidx[c] = i;
+    }
+
+    if (i == n - 1 || cells[i + 1] != c)
+    {
+        endidx[c] = i + 1;
+    }
+}
 
 void build_grid(float cellsize, float dt)
 {
+    //temp
+    cudaMemset(startidx,-1,total_cells*sizeof(int));
+    cudaMemset(endidx,-1,total_cells*sizeof(int));
 
-    int threads = 1024;
-    int blocks = (settings.count + 1023) / 1024;
+    int threads = settings.count >1024?1024 :settings.count;
+    int blocks = (settings.count + threads-1) / threads;
     fillgrid<<<blocks, threads>>>(settings.count, cellsize, positions, particlecell, particleindex);
-
+    
     cub::DeviceRadixSort::SortPairs(
         sorttemp, sortbytes,
         particlecell, sorted_particlecell,
         particleindex, sorted_particleindex,
         settings.count);
+        
+        threads=total_cells>1024?1024:total_cells;
+        blocks=(total_cells +threads-1)/threads;
 
-    
-    
-         
+        setbounds<<<blocks,threads>>>(total_cells,sorted_particlecell,startidx,endidx);
 
-    apply_pridected_pos<<<blocks, threads>>>(settings.count, dt, positions, positions_sorted, velocity);
+
+         threads = settings.count >1024?1024 :settings.count;
+        
+         blocks = (settings.count + threads-1) / threads;
+
+    apply_pridected_pos<<<blocks, threads>>>(settings.count, dt, positions,positions_sorted, velocity,velocity_sorted,accelration,accelration_sorted,sorted_particleindex);
 }
