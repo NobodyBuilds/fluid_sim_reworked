@@ -152,7 +152,6 @@ void initraymarch(unsigned int rayPBO, unsigned int rayTex)
 {
     unregisterraymarch();
     cudaMemGetInfo(&free_mem, &total_mem);
-    printf("VRAM free: %.2f MB / %.2f MB\n", free_mem / 1024.0 / 1024.0, total_mem / 1024.0 / 1024.0);
 
     s_rayPBO = rayPBO;
     s_rayTex = rayTex;

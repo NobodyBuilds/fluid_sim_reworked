@@ -455,8 +455,7 @@ void initBoundingBox()
         reallocgrid();
     }
 
-    freegrid();
-    initlizegrid(settings.h*settings.cellSize);
+    resizegrid(settings.h*settings.cellSize);
 }
 void calcKernels()
 {
