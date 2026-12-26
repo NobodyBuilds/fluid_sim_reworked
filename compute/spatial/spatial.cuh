@@ -20,9 +20,7 @@ inline int grid_cellx=0;
 inline int grid_celly=0;
 inline int grid_cellz=0;
 inline size_t total_cells=0;
-inline int max_grid_cellx=0;
-inline int max_grid_celly=0;
-inline int max_grid_cellz=0;
+
 
 bool initlizegrid(float cellsize);
 void freegrid();

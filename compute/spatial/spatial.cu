@@ -6,7 +6,7 @@
 #include "src/settings.cuh"
 #include <cub/cub.cuh>
 
-bool needresizing(int3 a, int3 b)
+bool needresizing(float3 a,float3 b)
 {
     return a.x > b.x || a.y > b.y || a.z > b.z;
 }
@@ -18,13 +18,14 @@ bool resizegrid(float cellsize)
     float dimy = settings.maxY - settings.minY;
     float dimz = settings.maxz - settings.minZ;
 
-    // calc cells in a dimensions
-    int x = ceilf(grid_dimx / cellsize);
-    int y = ceilf(grid_dimy / cellsize);
-    int z = ceilf(grid_dimz / cellsize);
+    
 
-    if (!needresizing({x, y, z}, {max_grid_cellx, max_grid_celly, max_grid_cellz}))
+
+    if (!needresizing({dimx, dimy, dimz}, {grid_dimx, grid_dimy, grid_dimz})){
+       
         return false;
+    }
+       
     freegrid();
     if (!initlizegrid(cellsize))
         return false;
@@ -35,20 +36,18 @@ bool resizegrid(float cellsize)
 bool initlizegrid(float cellsize)
 {
 
-    grid_dimx = settings.maxX - settings.minX; // bounding box sizes
-    grid_dimy = settings.maxY - settings.minY;
-    grid_dimz = settings.maxz - settings.minZ;
+    grid_dimx = (settings.maxX*2.0f) - (settings.minX*2.0f); // bounding box sizes
+    grid_dimy = (settings.maxY*2.0f) - (settings.minY*2.0f);
+    grid_dimz = (settings.maxz*2.0f) - (settings.minZ*2.0f);
 
     // calc cells in a dimensions
     grid_cellx = ceilf(grid_dimx / cellsize);
     grid_celly = ceilf(grid_dimy / cellsize);
     grid_cellz = ceilf(grid_dimz / cellsize);
 
-    max_grid_cellx = grid_cellx * 2;
-    max_grid_celly = grid_celly * 2;
-    max_grid_cellz = grid_cellz * 2;
+    
 
-    total_cells = (size_t)max_grid_cellx * max_grid_celly * max_grid_cellz;
+    total_cells = (size_t)grid_cellx * grid_celly * grid_cellz;
 
     if (!geterror("particle cell malloc", cudaMalloc(&particlecell, settings.maxparticles * sizeof(int))))
         return false;

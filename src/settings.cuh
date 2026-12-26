@@ -107,7 +107,7 @@ struct param
 	int y = (int)ceil((maxY - minY) / voxelSize);
 	int z = (int)ceil((maxz - minZ) / voxelSize);
 
-	int totalBodies = 100;
+	int totalBodies = 50000;
 	int maxparticles = totalBodies * 5;
 	int count = totalBodies;
 	int min_n, max_n, avg_n = 0;
