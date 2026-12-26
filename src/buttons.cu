@@ -10,7 +10,6 @@ const unsigned int screenHeight = 900;
 static bool predown = false;
 static bool f11down = false;
 static bool xdown = false;
-static bool runstatedown = false;
 static bool hdown = false;
 static bool reset = false;
 

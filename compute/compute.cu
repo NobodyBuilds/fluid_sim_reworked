@@ -21,8 +21,6 @@
 
 extern "C" void computephysics(float dt)
 {
-    int blocks = (settings.count + THREADS - 1) / THREADS;
-    int totalBodies = settings.count;
    
     float d_cellsize = settings.h * settings.cellSize; // tweaak it gng
 

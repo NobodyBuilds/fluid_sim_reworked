@@ -34,9 +34,6 @@ FluidRenderer fluidRenderer;
 int currentWidth = (int)screenWidth;
 int currentHeight = (int)screenHeight;
 
-static double fuc_ms_avg = 0.0;
-static int fuc_samples = 0;
-
 
 
 // CHANGE: OpenGL resources
@@ -353,7 +350,7 @@ float y, p;
 
 
 void restartSimulation()
-{
+{   if(settings.maxparticles <settings.totalBodies)settings.maxparticles =settings.totalBodies *5;
     settings.count = settings.totalBodies;
     freegrid();
     settings.samplecount = 0;
@@ -457,6 +454,9 @@ void initBoundingBox()
     if (settings.shaderType == 2) {
         reallocgrid();
     }
+
+    freegrid();
+    initlizegrid(settings.h*settings.cellSize);
 }
 void calcKernels()
 {
@@ -904,7 +904,7 @@ int main()
     }
     if (!initlizegrid(settings.h*settings.cellSize))
     {
-        printf("Failed to initialize dynamic grid. Exiting.\n");
+        printf("Failed to initialize grid. Exiting.\n");
         freegpu();
         return -1;
     }
@@ -917,11 +917,7 @@ int main()
     registerBodies();
 
     restartSimulation();
-    const float targetFPS = 60.0f;
-    const float upperThreshold = 65.0f;
-    const float lowerThreshold = 55.0f;
 
-    float debugtime = 0.0f;
 
     double lastTime = glfwGetTime();
     double fpsClock = lastTime;
@@ -1012,7 +1008,7 @@ int main()
             }
             
         }
-        if(!render()) return;
+        if(!render()) return 0;
 
       
         glClearColor(settings.bgColorR, settings.bgColorG, settings.bgColorB, 1.0f);
@@ -1042,12 +1038,11 @@ int main()
         }
         settings.fuc_ms = (settings.avgFps > 0.0f) ? 1000.0f / settings.avgFps : 0.0f;
     }
-    printf("bboxVAO=%u bboxVBO=%u bboxProgram=%u\n",
-           bboxVAO, bboxVBO, bboxProgram);
+   
 
     unregisterGLBuffer();
     unregisterraymarch();
-   
+   freegrid();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();

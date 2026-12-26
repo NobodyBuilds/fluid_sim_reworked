@@ -38,9 +38,7 @@ __global__ void computeDensity(float cellSize, float4 *pos, float4 *vel, int *st
         return;
 
     float4 p = __ldg(&pos[i]);
-    float xi = p.x;
-    float yi = p.y;
-    float zi = p.z;
+    
 
     int3 c = getcellcords(p, cellSize);
 
@@ -197,7 +195,6 @@ __global__ void computePressure(float cellSize, const float4 *__restrict__ pos, 
     int cellsChecked = 0;
     int cellsWithParticles = 0;
     float rho_i = p.w;
-    float nrho_i = v.w;
 
     float pressuretermRho_i = p_i / (rho_i * rho_i);
     float NpressuretermRho_i = (pn_i * p_i) * 0.5f;

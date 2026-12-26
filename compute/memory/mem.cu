@@ -33,6 +33,9 @@ bool initgpu(int count)
   if (!geterror("voxel grid malloc", cudaMalloc(&voxelgrid, voxelbytes)))
     return false;
 
+  if(settings.debug)printf("particles mem : %3f MB\n",((count *sizeof(float4 ) *6) + count*2 *sizeof(int) + count* sizeof(float3) + voxelbytes)/ (1024.0f*1024.0f));
+
+
   return true;
 }
 

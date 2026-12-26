@@ -23,10 +23,7 @@ bool registerGLBuffer(unsigned int vboId)
         printf("ERROR: cudaGraphicsGLRegisterBuffer: %s\n", cudaGetErrorString(err));
         return false;
     }
-    else
-    {
-        printf("INFO: GL VBO %u registered with CUDA\n", vboId);
-    }
+    
     return true;
 }
 

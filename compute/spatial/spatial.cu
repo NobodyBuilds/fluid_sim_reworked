@@ -42,6 +42,10 @@ bool initlizegrid(float cellsize)
 
     if (!geterror("sort temp malloc", cudaMalloc(&sorttemp, sortbytes)))
         return false;
+
+        if(settings.debug){
+        printf("grid mem : %3f MB\n",((settings.maxparticles *sizeof(int ) *4) + total_cells*2 *sizeof(int) + sortbytes)/ (1024.0f*1024.0f));
+        }
     syncstruct();
 
     return true;
@@ -49,9 +53,12 @@ bool initlizegrid(float cellsize)
 void freegrid()
 {
     cudaFree(particlecell);
+    cudaFree(sorted_particlecell);
     cudaFree(particleindex);
+    cudaFree(sorted_particleindex);
     cudaFree(startidx);
     cudaFree(endidx);
+    cudaFree(sorttemp);
 }
 
 __device__ int getcellfrompos(float4 pos, float cellsize)
