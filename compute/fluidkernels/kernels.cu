@@ -4,7 +4,7 @@
 #include "state.cuh"
 #include "kernels.cuh"
 
-__device__ float solvedensity(float4 p, float4 pj, float &rho, float &rhon, int &ncount)
+__device__ void solvedensity(float4 p, float4 pj, float &rho, float &rhon, int &ncount)
 {
 
     float dx_val = p.x - pj.x;
@@ -31,7 +31,7 @@ __device__ float solvedensity(float4 p, float4 pj, float &rho, float &rhon, int 
     }
 }
 
-__global__ void computeDensity(float cellSize,  float4 *pos, float4 *vel, int* start,int*end)
+__global__ void computeDensity(float cellSize, float4 *pos, float4 *vel, int *start, int *end)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= d.count)
@@ -71,16 +71,17 @@ __global__ void computeDensity(float cellSize,  float4 *pos, float4 *vel, int* s
                 int nz = c.z + dz;
 
                 int idx = getcellidx({nx, ny, nz});
-                int startidx =start[idx];
-                int endidx =end[idx];
+
+                if (idx == -1)
+                    continue;
+                int startidx = start[idx];
+                int endidx = end[idx];
                 if (startidx == -1)
                     continue;
                 cellsChecked++;
 
                 if (startidx > 0)
                     cellsWithParticles++;
-
-             
 
                 for (int k = startidx; k < endidx; k++)
                 {
@@ -91,7 +92,7 @@ __global__ void computeDensity(float cellSize,  float4 *pos, float4 *vel, int* s
 
                     float4 pj = pos[j];
 
-                    solvedensity(p,pj,rho,rhon,neighborCount);
+                    solvedensity(p, pj, rho, rhon, neighborCount);
                 }
             }
         }
@@ -101,61 +102,59 @@ __global__ void computeDensity(float cellSize,  float4 *pos, float4 *vel, int* s
     vel[i].w = fmaxf(rhon, 0.0001f);
 }
 
+__device__ void solvepressure(float4 p, float4 pj, float4 vj, float3 vi, int &ncount, float &prho_i, float &nrho_i, float3 &force, float3 &delta, float3 &visc)
+{
 
-__device__ void solvepressure(float4 p,float4 pj,float4 vj, float3 vi,int &ncount,float& prho_i,float& nrho_i,float3& force, float3& delta,float3& visc){
+    float dx_val = p.x - pj.x;
+    float dy_val = p.y - pj.y;
+    float dz_val = p.z - pj.z;
+    float r2 = dx_val * dx_val + dy_val * dy_val + dz_val * dz_val;
 
+    if (r2 < d.h2 && r2 > 1e-9f)
+    {
 
-                    float dx_val = p.x - pj.x;
-                    float dy_val = p.y - pj.y;
-                    float dz_val = p.z - pj.z;
-                    float r2 = dx_val * dx_val + dy_val * dy_val + dz_val * dz_val;
+        float invR = rsqrtf(r2 + 1e-12f);
+        float r = r2 * invR;
 
-                    if (r2 < d.h2 && r2 > 1e-9f)
-                    {
+        float p_j = d.pressure * (pj.w - d.restDensity);
+        float np_j = d.nearpressure * vj.w;
 
-                        float invR = rsqrtf(r2 + 1e-12f);
-                        float r = r2 * invR;
+        float3 dir = {dx_val * invR, dy_val * invR, dz_val * invR};
 
-                        float p_j = d.pressure * (pj.w - d.restDensity);
-                        float np_j = d.nearpressure * vj.w;
+        ncount++;
 
-                        float3 dir = {dx_val * invR, dy_val * invR, dz_val * invR};
+        float rho_j = pj.w;
+        float nrho_j = vj.w;
+        float x = d.h - r;
+        float gradW = d.spikyGradv * x * x; // precomputed gradw in negative value
+        float ngrad = d.neargrad * x * x * x;
+        float pressureterm = prho_i + p_j / (rho_j * rho_j);
+        float npressureterm = nrho_i + np_j / (nrho_j * nrho_j);
 
-                        ncount++;
+        float m_j = d.particlemass; // particle mass
 
-                        float rho_j = pj.w;
-                        float nrho_j = vj.w;
-                        float x = d.h - r;
-                        float gradW = d.spikyGradv * x * x; // precomputed gradw in negative value
-                        float ngrad = d.neargrad * x * x * x;
-                        float pressureterm = prho_i + p_j / (rho_j * rho_j);
-                        float npressureterm = nrho_i + np_j / (nrho_j * nrho_j);
+        force += -m_j * pressureterm * gradW * dir;
 
-                        float m_j = d.particlemass; // particle mass
+        force += m_j * npressureterm * ngrad * dir;
 
-                        force += -m_j * pressureterm * gradW * dir;
+        float3 vxj = make_float3(vj.x, vj.y, vj.z);
+        float3 vij = (vxj - vi);
 
-                        force += m_j * npressureterm * ngrad * dir;
+        float lapW = d.viscK * x;
+        float viscosityCoeff = d.viscstrength;
+        visc += viscosityCoeff * m_j * vij / rho_j * lapW;
 
-                        float3 vxj = make_float3(vj.x, vj.y, vj.z);
-                        float3 vij = (vxj - vi);
+        float v = d.h2 - r2;
+        float W = d.pollycoef6 * v * v * v;
 
-                        float lapW = d.viscK * x;
-                        float viscosityCoeff = d.viscstrength;
-                        visc += viscosityCoeff * m_j * vij / rho_j * lapW;
-
-                        float v = d.h2 - r2;
-                        float W = d.pollycoef6 * v * v * v;
-
-                        float coeff = (d.particlemass / rho_j) * W;
-                        delta.x += coeff * (vj.x - vi.x);
-                        delta.y += coeff * (vj.y - vi.y);
-                        delta.z += coeff * (vj.z - vi.z);
-                    }
+        float coeff = (d.particlemass / rho_j) * W;
+        delta.x += coeff * (vj.x - vi.x);
+        delta.y += coeff * (vj.y - vi.y);
+        delta.z += coeff * (vj.z - vi.z);
+    }
 }
 
-
-__global__ void computePressure(float cellSize, const float4 *__restrict__ pos, float4 *acl, float4 *vel, int* startidx ,int* endidx, int *ncount, float3 *xsph)
+__global__ void computePressure(float cellSize, const float4 *__restrict__ pos, float4 *acl, float4 *vel, int *startidx, int *endidx, int *ncount, float3 *xsph)
 {
 
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -218,8 +217,10 @@ __global__ void computePressure(float cellSize, const float4 *__restrict__ pos, 
                 int nz = c.z + dz;
 
                 int idx = getcellidx({nx, ny, nz});
-                int start =startidx[idx];
-                int end=endidx[idx];
+                if (idx == -1)
+                    continue;
+                int start = startidx[idx];
+                int end = endidx[idx];
                 if (start == -1)
                     continue;
 
@@ -227,16 +228,16 @@ __global__ void computePressure(float cellSize, const float4 *__restrict__ pos, 
 
                 if (start > 0)
                     cellsWithParticles++;
-               
+
                 for (int k = start; k < end; k++)
                 {
-                    int j =k;
+                    int j = k;
 
                     if (j == i)
                         continue;
                     float4 pj = __ldg(&pos[j]);
                     float4 vj = __ldg(&vel[j]);
-                    solvepressure(p,pj,vj,vi,neighborCount,pressuretermRho_i,NpressuretermRho_i,force,delta,visc);
+                    solvepressure(p, pj, vj, vi, neighborCount, pressuretermRho_i, NpressuretermRho_i, force, delta, visc);
                 }
             }
         }
@@ -256,15 +257,15 @@ __global__ void computePressure(float cellSize, const float4 *__restrict__ pos, 
     acl[i] += accl;
 }
 
-__global__ void scatterarray(int numParticles, float dt, float4 *aclin, float4 *aclout, float4 *vel, float3 *xsph,int* index)
+__global__ void scatterarray(int numParticles, float dt, float4 *aclin, float4 *aclout, float4 *vel, float3 *xsph, int *index)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= numParticles)
         return;
-        int org=index[i];
+    int org = index[i];
     float4 accl = __ldg(&aclin[i]);
     float3 vx = xsph[i];
-    float4 v;
+    float4 v{};
     v.x = accl.x * dt * 0.5;
     v.y = (accl.y - d.downf) * dt * 0.5;
     v.z = accl.z * dt * 0.5;
@@ -272,7 +273,7 @@ __global__ void scatterarray(int numParticles, float dt, float4 *aclin, float4 *
     v.x += vx.x;
     v.y += vx.y;
     v.z += vx.z;
-    aclout[org]=accl;
+    aclout[org] = accl;
     vel[org] += v;
 }
 
@@ -281,9 +282,9 @@ void fluidfuctions(float d_cellsize, float deltaTime)
 
     int blocks = (settings.count + 256 - 1) / 256;
 
-    computeDensity<<<blocks, THREADS>>>(d_cellsize, positions_sorted, velocity_sorted, startidx,endidx);
+    computeDensity<<<blocks, THREADS>>>(d_cellsize, positions_sorted, velocity_sorted, startidx, endidx);
 
-    computePressure<<<blocks, THREADS>>>(d_cellsize, positions_sorted, accelration_sorted, velocity_sorted, startidx,endidx, ncount, xsph_delta);
+    computePressure<<<blocks, THREADS>>>(d_cellsize, positions_sorted, accelration_sorted, velocity_sorted, startidx, endidx, ncount, xsph_delta);
 
-    scatterarray<<<blocks, THREADS>>>(settings.count, deltaTime, accelration, accelration_sorted, velocity, xsph_delta,particleindex);
+    scatterarray<<<blocks, THREADS>>>(settings.count, deltaTime, accelration_sorted, accelration, velocity, xsph_delta, sorted_particleindex);
 }

@@ -118,7 +118,7 @@ struct param
 	int shaderType = 1;
 	int blurMaxRadius = 32;
 
-	bool sph = false;
+	bool sph = true;
 	bool pause = true;
 	bool heateffect = true;
 	bool addParticle = false;

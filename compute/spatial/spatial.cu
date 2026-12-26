@@ -123,16 +123,16 @@ __global__ void apply_pridected_pos(int n, float dt,const float4* __restrict__ p
     acclout[i]=a;
 }
 
-__global__ void setbounds(int n, int *cells, int *startidx, int *endidx)
+__global__ void setbounds(int particleCount, size_t cellCount, const int *cells, int *startidx, int *endidx)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
 
-    if (i >= n)
+    if (i >= particleCount)
         return;
 
     int c = cells[i];
 
-    if (c < 0 || c >= n)
+    if (c < 0 || static_cast<size_t>(c) >= cellCount)
         return;
 
     if (i == 0 || cells[i - 1] != c)
@@ -140,7 +140,7 @@ __global__ void setbounds(int n, int *cells, int *startidx, int *endidx)
         startidx[c] = i;
     }
 
-    if (i == n - 1 || cells[i + 1] != c)
+    if (i == particleCount - 1 || cells[i + 1] != c)
     {
         endidx[c] = i + 1;
     }
@@ -161,16 +161,9 @@ void build_grid(float cellsize, float dt)
         particlecell, sorted_particlecell,
         particleindex, sorted_particleindex,
         settings.count);
-        
-        threads=total_cells>1024?1024:total_cells;
-        blocks=(total_cells +threads-1)/threads;
 
-        setbounds<<<blocks,threads>>>(total_cells,sorted_particlecell,startidx,endidx);
-
-
-         threads = settings.count >1024?1024 :settings.count;
-        
-         blocks = (settings.count + threads-1) / threads;
+    setbounds<<<blocks, threads>>>(settings.count, total_cells, sorted_particlecell, startidx, endidx);
 
     apply_pridected_pos<<<blocks, threads>>>(settings.count, dt, positions,positions_sorted, velocity,velocity_sorted,accelration,accelration_sorted,sorted_particleindex);
 }
+
