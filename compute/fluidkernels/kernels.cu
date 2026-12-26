@@ -4,6 +4,33 @@
 #include "state.cuh"
 #include "kernels.cuh"
 
+__device__ float solvedensity(float4 p, float4 pj, float &rho, float &rhon, int &ncount)
+{
+
+    float dx_val = p.x - pj.x;
+    float dy_val = p.y - pj.y;
+    float dz_val = p.z - pj.z;
+    float r2 = dx_val * dx_val + dy_val * dy_val + dz_val * dz_val;
+
+    if (r2 < d.h2)
+    {
+        float invR = rsqrtf(r2 + 1e-12f);
+        float r = r2 * invR;
+        float v = d.h2 - r2;
+
+        float vcube = v * v * v;
+
+        float D = d.pollycoef6 * vcube;
+
+        float m_j = d.particlemass;
+        rho += m_j * D;
+        float x = d.h - r;
+        float nd = d.spikycoef * x * x * x;
+        rhon += m_j * nd;
+        ncount++;
+    }
+}
+
 __global__ void computeDensity(float cellSize, float4 *pos, float4 *vel, cell *grid)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -60,29 +87,10 @@ __global__ void computeDensity(float cellSize, float4 *pos, float4 *vel, cell *g
 
                     if (j == i)
                         continue;
+
                     float4 pj = pos[j];
-                    float dx_val = xi - pj.x;
-                    float dy_val = yi - pj.y;
-                    float dz_val = zi - pj.z;
-                    float r2 = dx_val * dx_val + dy_val * dy_val + dz_val * dz_val;
 
-                    if (r2 < d.h2)
-                    {
-                        float invR = rsqrtf(r2 + 1e-12f);
-                        float r = r2 * invR;
-                        float v = d.h2 - r2;
-
-                        float vcube = v * v * v;
-
-                        float D = d.pollycoef6 * vcube;
-
-                        float m_j = d.particlemass;
-                        rho += m_j * D;
-                        float x = d.h - r;
-                        float nd = d.spikycoef * x * x * x;
-                        rhon += m_j * nd;
-                        neighborCount++;
-                    }
+                    solvedensity(p,pj,rho,rhon,neighborCount);
                 }
             }
         }
@@ -91,6 +99,60 @@ __global__ void computeDensity(float cellSize, float4 *pos, float4 *vel, cell *g
     pos[i].w = fmaxf(rho, 0.0001f);
     vel[i].w = fmaxf(rhon, 0.0001f);
 }
+
+
+__device__ void solvepressure(float4 p,float4 pj,float4 vj, float3 vi,int &ncount,float& prho_i,float& nrho_i,float3& force, float3& delta,float3& visc){
+
+
+                    float dx_val = p.x - pj.x;
+                    float dy_val = p.y - pj.y;
+                    float dz_val = p.z - pj.z;
+                    float r2 = dx_val * dx_val + dy_val * dy_val + dz_val * dz_val;
+
+                    if (r2 < d.h2 && r2 > 1e-9f)
+                    {
+
+                        float invR = rsqrtf(r2 + 1e-12f);
+                        float r = r2 * invR;
+
+                        float p_j = d.pressure * (pj.w - d.restDensity);
+                        float np_j = d.nearpressure * vj.w;
+
+                        float3 dir = {dx_val * invR, dy_val * invR, dz_val * invR};
+
+                        ncount++;
+
+                        float rho_j = pj.w;
+                        float nrho_j = vj.w;
+                        float x = d.h - r;
+                        float gradW = d.spikyGradv * x * x; // precomputed gradw in negative value
+                        float ngrad = d.neargrad * x * x * x;
+                        float pressureterm = prho_i + p_j / (rho_j * rho_j);
+                        float npressureterm = nrho_i + np_j / (nrho_j * nrho_j);
+
+                        float m_j = d.particlemass; // particle mass
+
+                        force += -m_j * pressureterm * gradW * dir;
+
+                        force += m_j * npressureterm * ngrad * dir;
+
+                        float3 vxj = make_float3(vj.x, vj.y, vj.z);
+                        float3 vij = (vxj - vi);
+
+                        float lapW = d.viscK * x;
+                        float viscosityCoeff = d.viscstrength;
+                        visc += viscosityCoeff * m_j * vij / rho_j * lapW;
+
+                        float v = d.h2 - r2;
+                        float W = d.pollycoef6 * v * v * v;
+
+                        float coeff = (d.particlemass / rho_j) * W;
+                        delta.x += coeff * (vj.x - vi.x);
+                        delta.y += coeff * (vj.y - vi.y);
+                        delta.z += coeff * (vj.z - vi.z);
+                    }
+}
+
 
 __global__ void computePressure(float cellSize, const float4 *__restrict__ pos, float4 *acl, float4 *vel, cell *grid, int *ncount, float3 *xsph)
 {
@@ -173,53 +235,7 @@ __global__ void computePressure(float cellSize, const float4 *__restrict__ pos, 
                         continue;
                     float4 pj = __ldg(&pos[j]);
                     float4 vj = __ldg(&vel[j]);
-                    float dx_val = xi - pj.x;
-                    float dy_val = yi - pj.y;
-                    float dz_val = zi - pj.z;
-                    float r2 = dx_val * dx_val + dy_val * dy_val + dz_val * dz_val;
-
-                    if (r2 < d.h2 && r2 > 1e-9f)
-                    {
-
-                        float invR = rsqrtf(r2 + 1e-12f);
-                        float r = r2 * invR;
-
-                        float p_j = d.pressure * (pj.w - d.restDensity);
-                        float np_j = d.nearpressure * vj.w;
-
-                        float3 dir = {dx_val * invR, dy_val * invR, dz_val * invR};
-
-                        neighborCount++;
-
-                        float rho_j = pj.w;
-                        float nrho_j = vj.w;
-                        float x = d.h - r;
-                        float gradW = d.spikyGradv * x * x; // precomputed gradw in negative value
-                        float ngrad = d.neargrad * x * x * x;
-                        float pressureterm = pressuretermRho_i + p_j / (rho_j * rho_j);
-                        float npressureterm = NpressuretermRho_i + np_j / (nrho_j * nrho_j);
-
-                        float m_j = d.particlemass; // particle mass
-
-                        force += -m_j * pressureterm * gradW * dir;
-
-                        force += m_j * npressureterm * ngrad * dir;
-
-                        float3 vxj = make_float3(vj.x, vj.y, vj.z);
-                        float3 vij = (vxj - vi);
-
-                        float lapW = d.viscK * x;
-                        float viscosityCoeff = d.viscstrength;
-                        visc += viscosityCoeff * m_j * vij / rho_j * lapW;
-
-                        float v = d.h2 - r2;
-                        float W = d.pollycoef6 * v * v * v;
-
-                        float coeff = (d.particlemass / rho_j) * W;
-                        delta.x += coeff * (vj.x - vi.x);
-                        delta.y += coeff * (vj.y - vi.y);
-                        delta.z += coeff * (vj.z - vi.z);
-                    }
+                    solvepressure(p,pj,vj,vi,neighborCount,pressuretermRho_i,NpressuretermRho_i,force,delta,visc);
                 }
             }
         }

@@ -1,14 +1,13 @@
 #pragma once
 #include "state.cuh"
-#define MAX_PARTICLES_PER_CELL 256
-struct cell
-{
-    int count;                             // Number of particles in this cell of the grid
-    int particle_index[MAX_PARTICLES_PER_CELL]; // Particle's global index to acess i
-};
- 
-inline cell* grid=nullptr;
 
+inline int* particlecell=nullptr;
+inline int* particleindex=nullptr;
+inline int* startidx=nullptr;
+inline int* endidx=nullptr;
+
+inline void* sorttemp=nullptr;
+inline size_t sortbytes=0;
 //grid dimensions eg: maxX-minX
 inline float grid_dimy=0.0f;
 inline float grid_dimx=0.0f;

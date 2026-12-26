@@ -4,6 +4,7 @@
 #include <cub/cub.cuh>
 #include "spatial.cuh"
 #include "src/settings.cuh"
+#include <cub/cub.cuh>
 
 bool initlizegrid(float cellsize)
 {
@@ -20,18 +21,22 @@ bool initlizegrid(float cellsize)
 
     total_cells = (size_t)grid_cellx * grid_celly * grid_cellz;
 
-    if (!geterror("grid malloc", cudaMalloc(&grid, total_cells * sizeof(cell))))
-        return false;
+   
 
-    if (!geterror("grid memset", cudaMemset(grid, 0, total_cells * sizeof(cell))))
-        return false;
+    if(!geterror("particle cell malloc",cudaMalloc(&particlecell,settings.count*sizeof(int))))return false;    
+    if(!geterror("particle index malloc",cudaMalloc(&particleindex,settings.count*sizeof(int))))return false;    
+    if(!geterror("start index malloc",cudaMalloc(&startidx,total_cells*sizeof(int))))return false;    
+    if(!geterror("end index malloc",cudaMalloc(&endidx,total_cells*sizeof(int))))return false;    
 
     syncstruct();
 
     return true;
 }
 void freegrid(){
-    cudaFree(grid);
+    cudaFree(particlecell);
+    cudaFree(particleindex);
+    cudaFree(startidx);
+    cudaFree(endidx);
 }
 
 __device__ int getcellfrompos(float4 pos, float cellsize)
@@ -73,41 +78,18 @@ __device__ int3 getcellcords(float4 pos,float cellsize){
     return {ix,iy,iz};
 }
 
-__global__ void fillgrid(int n,float cellsize,float4* pos,cell* grid){
+__global__ void fillgrid(int n,float cellsize,float4* pos,int* particlecell,int* particleindex){
 
     int i=blockIdx.x*blockDim.x+threadIdx.x;
     if(i>=n)return;
 
-    //get cell idx
-    int cell_idx =getcellfrompos(pos[i],cellsize);
-    if(cell_idx==-1)return;
-    //increase the count
-    int slot =atomicAdd(&grid[cell_idx].count,1);
-
-
-    if(slot>= MAX_PARTICLES_PER_CELL){
-        printf("insufficeint slot in cell for particle index \n");
-        return;
-    }
-
-    //prevent the count from growing to help preventing future errors
-    if(grid[cell_idx].count >= MAX_PARTICLES_PER_CELL){
-        printf("increase max particle per cell");
-        grid[cell_idx].count= MAX_PARTICLES_PER_CELL;
-    }
-    //after atomic add ,i think we wont have rc
-    grid[cell_idx].particle_index[slot]=i;
-
+    particlecell[i]=getcellfrompos(pos[i],cellsize);
+    particleindex[i]=i;
 
 
 }
 
-__global__ void clearcellcounts(int n,cell* grid){
-    int i =blockIdx.x*blockDim.x+threadIdx.x;
-    if(i>=n)return;
 
-    grid[i].count=0;
-}
 
 __global__ void apply_pridected_pos(int n,float dt,float4* pos,float4* pos_out,float4* vel){
     int i =blockIdx.x*blockDim.x +threadIdx.x;
@@ -125,15 +107,17 @@ __global__ void apply_pridected_pos(int n,float dt,float4* pos,float4* pos_out,f
 
 void build_grid(float cellsize,float dt){
 
-    //reset count
-    int threads= total_cells >1024?1024:total_cells;
-    int blocks= (total_cells + threads-1)/threads;
-    clearcellcounts<<<blocks,threads>>>(total_cells,grid);
 
 
-    threads=1024;
-    blocks=(settings.count+1023)/1024;
-    fillgrid<<<blocks,threads>>>(settings.count,cellsize,positions,grid);
+    int threads=1024;
+    int blocks=(settings.count+1023)/1024;
+    fillgrid<<<blocks,threads>>>(settings.count,cellsize,positions,particlecell,particleindex);
+
+
+
 
     apply_pridected_pos<<<blocks,threads>>>(settings.count,dt,positions,positions_sorted,velocity);
+
+
+
 }
