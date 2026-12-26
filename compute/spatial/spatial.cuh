@@ -2,7 +2,9 @@
 #include "state.cuh"
 
 inline int* particlecell=nullptr;
+inline int* sorted_particlecell=nullptr;
 inline int* particleindex=nullptr;
+inline int* sorted_particleindex=nullptr;
 inline int* startidx=nullptr;
 inline int* endidx=nullptr;
 
