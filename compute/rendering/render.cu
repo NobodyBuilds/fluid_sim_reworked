@@ -588,3 +588,6 @@ __global__ void reymarch(uchar4* output,float* grid,int sw,int sh,
     cudaMalloc(&voxelgrid, gridSize);
     cudaMemset(voxelgrid, 0, gridSize);
 }
+
+
+#include "cinematic/backend.cuh"

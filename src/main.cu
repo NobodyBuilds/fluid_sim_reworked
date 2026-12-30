@@ -27,6 +27,7 @@
 #include "particle.cuh"
 #include "compute.h"
 #include "buttons.h"
+#include "cinematic/branch.h"
 FluidRenderer fluidRenderer;
 
 
@@ -490,6 +491,19 @@ void drawAll()
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if(settings.shaderType==Cinematic) {
+        glDisable(GL_BLEND);
+        glDisable(GL_DEPTH_TEST);
+        glUseProgram(quadShader);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D,rayTex);
+        glUniform1i(glGetUniformLocation(quadShader,"rayTexture"),0);
+        glBindVertexArray(emptyvao);
+        glDrawArrays(GL_TRIANGLES,0,3);
+        glBindVertexArray(0);
+        glEnable(GL_DEPTH_TEST);
+        return;
+    }
     // Ensure VBO is large enough (first frame, or after MaxFps growth).
     // If it had to grow, re-register it with CUDA.
     if (ensureVBOCapacity((size_t)settings.maxparticles * 3))
@@ -633,6 +647,9 @@ float totalchange = 0.0f;
     }
 
 
+#include "cinematic/density.cuh"
+#include "cinematic/session.h"
+
 void updateCameraVectors(Camera &cam)
 {
     float yawRad = glm::radians(cam.yaw);
@@ -751,6 +768,10 @@ void framebuffer_size_callback(GLFWwindow *w, int width, int height)
 {
     if (width == 0 || height == 0)
         return;
+    if(settings.shaderType==Cinematic) {
+        progress.dirty=true;
+        if(filmControl.running()) toggleFilm();
+    }
     currentWidth = width;
     currentHeight = height;
     glViewport(0, 0, width, height);
@@ -946,9 +967,12 @@ int main()
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
+        const bool wasCinema=settings.shaderType==Cinematic;
         if (settings.gui) { ui_init(); }
+        const bool offline=settings.shaderType==Cinematic;
+        if(wasCinema && !offline && settings.movingbox) reallocgrid();
 
-        if (settings.count >= (settings.maxparticles) * 0.98f)
+        if (!offline && settings.count >= (settings.maxparticles) * 0.98f)
         {
             settings.addParticle = false;
         }
@@ -957,7 +981,7 @@ int main()
         double now = glfwGetTime();
         double frameTime = now - lastTime;
         lastTime = now;
-        settings.accumulator += (float)frameTime;
+        if(!offline && !wasCinema) settings.accumulator += (float)frameTime;
         float dt = (float)frameTime;
 
         updateCameraMovement(window, dt);
@@ -992,7 +1016,9 @@ int main()
 
 		
         
-        if (settings.recordSim)
+        if (offline) tickCinema();
+        else if (wasCinema) { /* show restored mode before advancing */ }
+        else if (settings.recordSim)
         {
             if (settings.movingbox)changeboundsdynamic();
             updatePhysics(settings.fixedDt);
@@ -1013,12 +1039,21 @@ int main()
             }
             
         }
-        render();
+        // Reuse the native interop VBO while framing, without updating heat.
+        if(offline && filmControl.preview()) {
+            if (ensureVBOCapacity((size_t)settings.maxparticles * 3)) registerGLBuffer(vbo);
+            settings.shaderType=1;
+            const bool heat=settings.heateffect;
+            settings.heateffect=false;
+            render();
+            settings.heateffect=heat;
+        } else if(!offline) render();
 
       
         glClearColor(settings.bgColorR, settings.bgColorG, settings.bgColorB, 1.0f);
 
         drawAll();
+        if(offline) settings.shaderType=Cinematic;
 
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
@@ -1043,6 +1078,7 @@ int main()
         }
         settings.fuc_ms = (settings.avgFps > 0.0f) ? 1000.0f / settings.avgFps : 0.0f;
     }
+    leaveCinema();
     printf("bboxVAO=%u bboxVBO=%u bboxProgram=%u\n",
            bboxVAO, bboxVBO, bboxProgram);
 
@@ -1072,3 +1108,4 @@ int main()
 
     return 0;
 }
+

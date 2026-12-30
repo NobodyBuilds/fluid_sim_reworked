@@ -13,6 +13,7 @@
 #include <iostream>
 #include <cstdarg>
 #include "ui.h"
+#include "cinematic/branch.h"
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
@@ -354,7 +355,7 @@ static void DrawFluidContent()
             ImGui::InputFloat("visc lap", &settings.viscosity, 0, 0, "%.4e");
             ImGui::InputFloat("self rho", &settings.Sdensity, 0, 0, "%.4e");
             ImGui::InputFloat("near self", &settings.ndensity, 0, 0, "%.4e");
-            ImGui::Text("neighbor count: min:%d  max: %d  avg: %.1f", settings.min_n, settings.max_n, settings.avg_n);
+            ImGui::Text("neighbor count: min:%d  max: %d  avg: %.1f", settings.min_n, settings.max_n, (double)settings.avg_n);
             ImGui::Text("density: min:%.4f  max: %.4f  avg: %.4f", settings.min_density, settings.max_density, settings.avg_density);
             ImGui::Text("near density: min:%.4f  max: %.4f  avg: %.4f", settings.min_neardensity, settings.max_neardensity, settings.avg_neardensity);
             ImGui::EndDisabled();
@@ -706,6 +707,7 @@ static void DrawRenderContent()
 {
     // ── Mode ─────────────────────────────────────────────────────────────────
     Sec("Mode");
+    if(ImGui::Button("Cinematic")) { selectCinema(); return; }
     {
         static const char* modeNames[] = {
             "0  Screen-Space Water",
@@ -924,6 +926,7 @@ static void DrawHelpContent()
 // ═════════════════════════════════════════════════════════════════════════════
 //  ui_init  —  called every frame
 // ═════════════════════════════════════════════════════════════════════════════
+#include "cinematic/panel.h"
 void ui_init()
 {
     /*ImGui_ImplOpenGL3_NewFrame();
@@ -938,6 +941,7 @@ void ui_init()
     ImGuiIO& io = ImGui::GetIO();
     const float SW = io.DisplaySize.x;
     const float SH = io.DisplaySize.y;
+    if(settings.shaderType==Cinematic) { DrawCinemaPanel(SW,SH); return; }
 
     // ── HUD  — top-left corner ────────────────────────────────────────────────
     {
@@ -1145,3 +1149,4 @@ void ui_init()
 
   
 }
+

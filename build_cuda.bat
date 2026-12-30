@@ -38,6 +38,8 @@ set "imgui=..\imgui-1.91.1"
 set "failure=Could not create or enter the build directory."
 if not exist build\ mkdir build || goto failed
 pushd build || goto failed
+set "debug_dir=..\compute\diagnostics"
+if exist "..\compute\debug\debug.cu" if exist "..\compute\debug\debug.cuh" set "debug_dir=..\compute\debug"
 set "TEMP=%CD%"
 set "TMP=%CD%"
 
@@ -48,8 +50,8 @@ cl %host_flags% /c /Fo:glad.obj "..\glad\src\glad.c" /I"..\glad\include" || goto
 set "failure=Compiling Dear ImGui failed."
 cl %host_flags% /std:c++17 /EHsc /MP /c ^
     /I"%imgui%" /I"%glfw%\include" ^
-    "..\imgui\imgui.cpp" "..\imgui\imgui_draw.cpp" "..\imgui\imgui_tables.cpp" ^
-    "..\imgui\imgui_widgets.cpp" "..\imgui\imgui_demo.cpp" ^
+    "%imgui%\imgui.cpp" "%imgui%\imgui_draw.cpp" "%imgui%\imgui_tables.cpp" ^
+    "%imgui%\imgui_widgets.cpp" "%imgui%\imgui_demo.cpp" ^
     "%imgui%\backends\imgui_impl_glfw.cpp" "%imgui%\backends\imgui_impl_opengl3.cpp" ^
     || goto build_failed
 
@@ -60,12 +62,12 @@ rem Keep split compilation disabled. It can crash in CUDA 13.1 on Windows.
     -DGLM_CUDA_FORCE_HOST_FUNC ^
     --threads=%CUDA_BUILD_JOBS% --use_fast_math --relocatable-device-code=true ^
     -Xcompiler=/MD,/O2,/EHsc,/utf-8,/Zc:preprocessor,/permissive- -Xlinker=/LTCG,/INCREMENTAL:NO ^
-    -I".." -I"..\compute" -I"..\compute\debug" -I"..\compute\fluidkernels" -I"..\compute\memory" ^
-    -I"..\compute\particles" -I"..\compute\rendering" -I"..\glad\include" -I"..\glm-1.0.2" ^
+    -I".." -I"..\compute" -I"%debug_dir%" -I"..\compute\fluidkernels" -I"..\compute\memory" ^
+    -I"..\compute\spatial" -I"..\compute\particles" -I"..\compute\rendering" -I"..\glad\include" -I"..\glm-1.0.2" ^
     -I"%glfw%\include" -I"%imgui%" -I"%imgui%\backends" ^
     "..\src\main.cu" "..\src\buttons.cu" "..\src\floor_render.cu" "..\src\settings.cu" ^
     "..\src\sky.cu" "..\src\ui.cu" ^
-    "..\compute\compute.cu" "..\compute\state.cu" "..\compute\debug\debug.cu" ^
+    "..\compute\compute.cu" "..\compute\state.cu" "%debug_dir%\debug.cu" ^
     "..\compute\fluidkernels\kernels.cu" "..\compute\memory\mem.cu" "..\compute\particles\particle.cu" ^
     "..\compute\rendering\render.cu" "..\compute\spatial\spatial.cu" ^
     glad.obj imgui.obj imgui_draw.obj imgui_tables.obj imgui_widgets.obj imgui_demo.obj ^
@@ -101,3 +103,4 @@ echo   Default: Optimize for the first detected NVIDIA GPU, with an RTX 2050 fal
 echo   all:     Build for all GPU architectures supported by this CUDA Toolkit.
 echo   Set CUDA_BUILD_JOBS to increase the default 1 CUDA compiler worker.
 exit /b 0
+
