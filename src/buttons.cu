@@ -1,6 +1,6 @@
 #include "buttons.h"
-#include "cinematic/branch.h"
 #include "settings.cuh"
+#include "cinematic/controls.h"
 #include "GLFW/glfw3.h"
 #include "main.h"
 #include "imgui_impl_glfw.h"
@@ -11,7 +11,6 @@ const unsigned int screenHeight = 900;
 static bool predown = false;
 static bool f11down = false;
 static bool xdown = false;
-static bool runstatedown = false;
 static bool hdown = false;
 static bool reset = false;
 
@@ -19,7 +18,7 @@ extern "C" void buttons(GLFWwindow* window){
 	
     bool restart = (glfwGetKey(window, GLFW_KEY_K) == GLFW_PRESS);
    
-    if (restart && !reset && settings.shaderType!=Cinematic) {
+    if (restart && !reset && settings.shaderType != Cinematic) {
         restartSimulation();
         reset=false;
     }
@@ -28,7 +27,7 @@ extern "C" void buttons(GLFWwindow* window){
 
     bool down = glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
 
-    if (down && !predown && settings.shaderType==Cinematic) toggleFilm();
+    if (down && !predown && settings.shaderType == Cinematic) toggleFilm();
     else if (down && !predown && !settings.h_cob)
     {
         if (settings.pause == true) {
@@ -56,7 +55,7 @@ extern "C" void buttons(GLFWwindow* window){
     f11down = f11;
    //debug menu
     bool x = glfwGetKey(window, GLFW_KEY_X) == GLFW_PRESS;
-    if (x && !xdown && settings.shaderType!=Cinematic)
+    if (x && !xdown && settings.shaderType != Cinematic)
     {
         if (settings.debug == true) {
             settings.debug = false;

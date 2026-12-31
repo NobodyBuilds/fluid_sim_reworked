@@ -1,5 +1,9 @@
 // C++17 host test. Run the production scheduler with a fake clock and backend.
-#include "branch.h"
+#include "controls.h"
+#include "../compute/rendering/cinematic.cuh"
+constexpr int Cinematic=3;
+CinemaOptions cinema;
+CinemaProgress progress;
 #include <initializer_list>
 #include <cassert>
 namespace glm { struct vec3 { float x,y,z; }; }
@@ -48,7 +52,7 @@ int main() {
         for(int i=0;i<4;i++) {
             chooseFilmQuality(cinema,i);
             assert(filmControl.fluid.steps==wanted);
-            assert(filmControl.fluid.pressure==900.f);
+            assert(filmControl.fluid.pressure==FilmFluid{}.pressure);
         }
         toggleFilm();
         tickCinema();

@@ -1,3 +1,4 @@
 #pragma once
-#include <cuda_runtime.h>
-#include "compute.h"
+
+bool initgpu(int count);
+void freegpu();

@@ -1,6 +1,6 @@
-#pragma once 
-#include "compute.h"
+#pragma once
 
+void registerBodies();
 void updatebodies(float deltaTime);
 void checkbounds();
-void addmoreparticles(bool x,float dt);
+void addmoreparticles(bool x, float dt);

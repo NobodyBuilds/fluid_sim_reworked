@@ -129,6 +129,7 @@ static void tickCinema() {
             c.fluidChanged=false;
         }
         if(advance) {
+            beforeFilm.spawn=false;
             settings.spawnstate=false;
             if(settings.movingbox) changeboundsdynamic();
             int count=settings.count;
@@ -159,4 +160,3 @@ static void tickCinema() {
     progress.totalMs=(now-filmStart)*1000;
     if(progress.error) toggleFilm();
 }
-

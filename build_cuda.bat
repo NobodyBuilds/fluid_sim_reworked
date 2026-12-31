@@ -69,7 +69,7 @@ rem Keep split compilation disabled. It can crash in CUDA 13.1 on Windows.
     "..\src\sky.cu" "..\src\ui.cu" ^
     "..\compute\compute.cu" "..\compute\state.cu" "%debug_dir%\debug.cu" ^
     "..\compute\fluidkernels\kernels.cu" "..\compute\memory\mem.cu" "..\compute\particles\particle.cu" ^
-    "..\compute\rendering\render.cu" "..\compute\spatial\spatial.cu" ^
+    "..\compute\rendering\render.cu" "..\compute\rendering\cinematic.cu" "..\compute\spatial\spatial.cu" ^
     glad.obj imgui.obj imgui_draw.obj imgui_tables.obj imgui_widgets.obj imgui_demo.obj ^
     imgui_impl_glfw.obj imgui_impl_opengl3.obj "%glfw%\lib-vc2022\glfw3.lib" ^
     opengl32.lib gdi32.lib user32.lib shell32.lib -o fluid_sim_link.exe ^

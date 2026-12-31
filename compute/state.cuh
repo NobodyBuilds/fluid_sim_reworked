@@ -1,5 +1,4 @@
 #pragma once
-#include "compute.h"
 #include "src/settings.cuh"
 #include <cuda_runtime.h>
 #define THREADS 256
@@ -35,4 +34,5 @@ extern int d_count;
 extern size_t free_mem, total_mem;
 
 
-bool geterror(const char* label ,cudaError_t err);
+void syncstruct();
+bool geterror(const char* label, cudaError_t err);

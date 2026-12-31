@@ -4,12 +4,12 @@
 // Shared across all four image presets. XSPH is applied once per substep.
 struct FilmFluid {
     int steps = 16;
-    float pressure = 900.f, nearK = 40.f, xsph = .24f;
+    float pressure = 5000.f, nearK = 15.f, xsph = .14f;
     float rest = .018f, gravity = 98.f, viscosity = 0.f, laplacian = 0.f;
     float bounce = .8f, wall = 58.f, wallDistance = .25f;
 
     void tune() {
-        steps=16; pressure=900.f; nearK=40.f; xsph=.24f;
+        steps=16; pressure=5000.f; nearK=15.f; xsph=.14f;
     }
 
     template<class Settings> void read(const Settings& s) {
@@ -57,4 +57,3 @@ void selectCinema();
 void leaveCinema();
 void toggleFilm();
 void stopFilm();
-

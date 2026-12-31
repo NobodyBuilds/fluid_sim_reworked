@@ -19,9 +19,10 @@ void debugfluid(bool enabled) {
     settings.min_density=settings.max_density=p.front().w;
     settings.min_neardensity=settings.max_neardensity=v.front().w;
     settings.min_n=settings.max_n=neighbors.front();
-    double density=0,nearDensity=0,total=0;
+    double density=0,nearDensity=0,total=0,error=0;
     for(int i=0;i<count;++i) {
         density+=p[i].w;
+        error+=fabsf(p[i].w-settings.rest_density)/fmaxf(p[i].w,.0001f);
         nearDensity+=v[i].w;
         total+=neighbors[i];
         settings.min_density=std::min(settings.min_density,p[i].w);
@@ -34,6 +35,5 @@ void debugfluid(bool enabled) {
     settings.avg_density=float(density/count);
     settings.avg_neardensity=float(nearDensity/count);
     settings.avg_n=int(total/count);
-    settings.compression=settings.rest_density>0 ?
-        std::max(0.f,settings.max_density/settings.rest_density-1.f) : 0.f;
+    settings.compression=float(error/count);
 }

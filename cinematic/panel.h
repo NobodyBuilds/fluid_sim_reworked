@@ -2,7 +2,7 @@
 #include "controls.h"
 #include <cmath>
 
-// Both backends use this panel. Renderer options never write solver values.
+// Renderer options never write solver values.
 static void DrawCinemaPanel(float width,float height) {
     auto& c=filmControl;
     auto& f=c.fluid;
@@ -30,10 +30,17 @@ static void DrawCinemaPanel(float width,float height) {
     else if(c.preview()) ImGui::TextWrapped("Camera preview | Physics frozen. Space to run.");
     else ImGui::TextWrapped("Rendering | Move the camera or press Space to pause.");
     ImGui::Text("Frame %d    Samples %d / %d",progress.frame,progress.sample,cinema.samples);
-    ImGui::ProgressBar((float)progress.sample/cinema.samples,ImVec2(-1,5),"");
+    float fraction=progress.pixel/float(cinema.width*cinema.height);
+    ImGui::ProgressBar((progress.sample+fraction)/cinema.samples,ImVec2(-1,5),"");
     ImGui::Text("Sim %.3fs    Elapsed %.1fs",progress.simulated,progress.elapsed);
     ImGui::Text("Physics %.2f ms    Render %.2f s",progress.physicsMs,progress.renderMs*.001);
-    if(c.peak>=0) ImGui::Text("Peak compression (last substep) %.2f%%",c.peak);
+    ImGui::Text("Total %.1f ms    VRAM %.1f MiB",progress.totalMs,progress.bytes/1048576.);
+    if(progress.voxel>cinema.voxel+.001f)
+        ImGui::TextDisabled("Effective voxel size %.3f (memory cap)",progress.voxel);
+    if(c.peak>=0) {
+        ImGui::Text("Compression %.2f%%    Peak %.2f%%",settings.compression*100.f,c.peak);
+        ImGui::SetItemTooltip("Debug compression and largest positive density error at the last substep.");
+    }
     if(c.running()) ImGui::TextDisabled("Pause to adjust settings.");
     ImGui::BeginDisabled(c.running());
     ImGui::PushItemWidth(154);
@@ -67,7 +74,7 @@ static void DrawCinemaPanel(float width,float height) {
         if(ImGui::Button("Low compression")) { f.tune(); edit=true; }
         ImGui::SameLine();
         if(ImGui::Button("Lower stiffness")) {
-            f.tune(); f.pressure=500.f; f.xsph=.14f; edit=true;
+            f.tune(); f.pressure=1200.f; edit=true;
         }
         c.fluidChanged|=edit;
     }
@@ -78,11 +85,11 @@ static void DrawCinemaPanel(float width,float height) {
         image|=ImGui::SliderFloat("Absorption",&cinema.absorption,.1f,3,"%.2f",clampInput);
         image|=ImGui::SliderFloat("Scatter",&cinema.scatter,0,2,"%.2f",clampInput);
         image|=ImGui::SliderFloat("Exposure",&cinema.exposure,-3,3,"%.2f EV",clampInput);
-#ifdef FILM_STANDALONE_RENDERER
+
         image|=ImGui::Checkbox("Denoise",&cinema.denoise);
-        image|=ImGui::SliderInt("Width",&cinema.width,320,3840,"%d",clampInput);
-        image|=ImGui::SliderInt("Height",&cinema.height,180,2160,"%d",clampInput);
-#endif
+        image|=ImGui::SliderInt("Width",&cinema.width,160,3840,"%d",clampInput);
+        image|=ImGui::SliderInt("Height",&cinema.height,90,2160,"%d",clampInput);
+
         if(ImGui::Button("Reset surface shape")) { c.radius=1.14f; c.threshold=.78f; image=true; }
     }
     if(ImGui::CollapsingHeader("Lighting")) {

@@ -5,7 +5,7 @@
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
-#include "fluid_renderer.h"
+#include "cinematic.cuh"
 #include "main.h"
 #include "ui.h"
 #include <string>
@@ -18,8 +18,7 @@
 #include <chrono>
 #include "camera.h"
 #include "render.cuh"
-#define _USE_MATH_DEFINES
-#include "spatial.cuh"
+#include "compute/spatial/spatial.cuh"
 #include "mem.cuh"
 #include "state.cuh"
 #include "floor.cuh"
@@ -27,16 +26,9 @@
 #include "particle.cuh"
 #include "compute.h"
 #include "buttons.h"
-#include "cinematic/branch.h"
-FluidRenderer fluidRenderer;
-
-
-
+#define _USE_MATH_DEFINES
 int currentWidth = (int)screenWidth;
 int currentHeight = (int)screenHeight;
-
-static double fuc_ms_avg = 0.0;
-static int fuc_samples = 0;
 
 
 
@@ -50,6 +42,8 @@ GLuint bboxVBO = 0;
 
 GLint loc_uProj = -1, loc_uView = -1;
 GLint loc_uLightDir = -1, loc_uCameraPos = -1;
+static GLint loc_uPointMode = -1, loc_uViewportHeight = -1, loc_uParticleRadius = -1;
+static GLfloat nativePointRange[2] = {1.0f, 1.0f};
 GLint bloc_uProj = -1, bloc_uView = -1, bloc_uColor = -1;
 
 const char *boxvert = R"glsl(
@@ -78,81 +72,58 @@ void main() {
 
 const char *vertexShaderSource = R"glsl(
 #version 330 core
-
-layout(location = 0) in vec3 inCenterWorld;
-layout(location = 1) in float inRadius;
-layout(location = 2) in vec4 inColor;
-layout(location = 3) in vec2 inOffset;
+layout(location=0) in vec3 inCenterWorld;
+uniform float uParticleRadius;
+layout(location=2) in vec4 inColor;
 
 uniform mat4 uProj;
 uniform mat4 uView;
-uniform vec3 uCameraPos;
+uniform bool uPointMode;
+uniform float uViewportHeight;
 
-out vec4 vColor;
+flat out vec3 vColor;
 out vec2 vOffset;
 
-out vec3 vworld;
-out vec3 vpos;
 void main() {
-    vec3 right = vec3(uView[0][0], uView[1][0], uView[2][0]);
-    vec3 up    = vec3(uView[0][1], uView[1][1], uView[2][1]);
-
-    vec3 worldPos =
-        inCenterWorld +
-        (right * inOffset.x + up * inOffset.y) * inRadius;
-
-    gl_Position = uProj * uView * vec4(worldPos, 1.0);
-
-    vColor = inColor;
-    vOffset = inOffset; 
- 
-vworld = uCameraPos;
-vpos=worldPos;
+    vec4 center = uView * vec4(inCenterWorld, 1.0);
+    vColor = inColor.rgb;
+    if (uPointMode) {
+        // One vertex per instance, hardware-expanded into a camera-facing
+        // square. The fragment shader still draws the same lit sphere.
+        gl_Position = uProj * center;
+        gl_PointSize = uProj[1][1]*uParticleRadius*uViewportHeight/max(-center.z,0.0001);
+        vOffset = vec2(0.0);
+    } else {
+        // Tight quad fallback for particles near the camera or frustum edge.
+        vec2 corner = vec2(float(gl_VertexID & 1),float((gl_VertexID >> 1) & 1))*2.0-1.0;
+        center.xy += corner*uParticleRadius;
+        gl_Position = uProj*center;
+        vOffset = corner;
+    }
 }
-
-
 )glsl";
 
 const char *fragmentShaderSource = R"glsl(
 #version 330 core
-
 in vec2 vOffset;
-in vec4 vColor;
-
-in vec3 vworld;
-in vec3 vpos;
+flat in vec3 vColor;
 out vec4 FragColor;
-
-// direction TOWARDS the light (normalized)
 uniform vec3 uLightDir;
+uniform bool uPointMode;
 
 void main() {
-    // ---- circle cutout ----
-    float r2 = dot(vOffset, vOffset);
+    vec2 offset = uPointMode ? vec2(gl_PointCoord.x,1.0-gl_PointCoord.y)*2.0-1.0 : vOffset;
+    float r2 = dot(offset,offset);
     if (r2 > 1.0) discard;
-
-    // ---- fake sphere normal ----
-    float z = sqrt(1.0 - r2); 
-    vec3 normal = normalize(vec3(vOffset, z));
-
-    // ---- lighting ----
-   float diff = max(dot(normal, uLightDir), 0.1);
-   float light =   0.3 + 0.7 * diff ;
-
-    vec3 baseColor = vColor.rgb * light   ;
-
-
-
-  
-   
-FragColor = vec4(baseColor  ,1.0f);
+    // Unit sphere normal in the same view space as the light direction.
+    vec3 normal = vec3(offset, sqrt(max(0.0,1.0-r2)));
+    float light = 0.3 + 0.7 * max(dot(normal, uLightDir), 0.1);
+    FragColor = vec4(vColor * light, 1.0);
 }
-
-
-
 )glsl";
 
 GLuint quadShader = 0;
+static GLint rayTextureLocation = -1;
 
 void initQuadShader() {
     if (quadShader)
@@ -175,6 +146,7 @@ void initQuadShader() {
         uniform sampler2D rayTexture;
         void main() {
             fragColor = texture(rayTexture, vec2(uv.x, 1.0 - uv.y));
+            if (fragColor.a <= 0.0) discard;
         }
     )";
 
@@ -190,28 +162,22 @@ void initQuadShader() {
     glAttachShader(quadShader, vs);
     glAttachShader(quadShader, fs);
     glLinkProgram(quadShader);
+    rayTextureLocation = glGetUniformLocation(quadShader, "rayTexture");
 
     glDeleteShader(vs);
     glDeleteShader(fs);
 }
-GLuint rayTex = 0, rayPBO = 0;
+GLuint rayTex = 0;
 
 
 void rayinit(int width, int height) {
-    unregisterraymarch();
-    if (rayPBO)
-    {
-        glDeleteBuffers(1, &rayPBO);
-        rayPBO = 0;
-    }
+    settings.sw = (float)width;
+    settings.sh = (float)height;
     if (rayTex)
     {
         glDeleteTextures(1, &rayTex);
         rayTex = 0;
     }
-
-    settings.sw = (float)width;
-    settings.sh = (float)height;
 
     glGenTextures(1, &rayTex);
     glBindTexture(GL_TEXTURE_2D, rayTex);
@@ -222,12 +188,6 @@ void rayinit(int width, int height) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glBindTexture(GL_TEXTURE_2D, 0);
 
-    glGenBuffers(1, &rayPBO);
-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, rayPBO);
-    glBufferData(GL_PIXEL_UNPACK_BUFFER, (size_t)width * (size_t)height * sizeof(uchar4), nullptr, GL_DYNAMIC_DRAW);
-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-
-    initraymarch(rayPBO, rayTex);
 }
 
 // CHANGE: Shader compilation helper
@@ -270,56 +230,53 @@ static GLuint createProgram(const char *vs, const char *fs)
 
 bool ensureVBOCapacity(size_t verts)
 {
-    if (verts <= vbo_capacity)
+    // verts now counts particle instances, not expanded billboard vertices.
+    if (verts <= vbo_capacity && vbo)
         return false;
 
-    vbo_capacity = verts * 2 + 256;
-    if (vbo)
-    {
-        unregisterGLBuffer();
-        glDeleteBuffers(1, &vbo);
-    }
-    if (vao == 0)
-        glGenVertexArrays(1, &vao);
-
-    glGenBuffers(1, &vbo);
-    glBindVertexArray(vao);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    size_t bufferSize = vbo_capacity * sizeof(GLVertex);
-    printf("Allocating VBO with capacity for %zu vertices (%.2f MB)\n", vbo_capacity, bufferSize / (1024.0 * 1024.0));
+    const size_t newCapacity = verts * 2 + 256;
+    GLuint newVBO = 0;
+    glGenBuffers(1, &newVBO);
+    glBindBuffer(GL_ARRAY_BUFFER, newVBO);
+    const size_t bufferSize = newCapacity * sizeof(float4);
     glBufferData(GL_ARRAY_BUFFER, bufferSize, nullptr, GL_STREAM_DRAW);
-    
-    GLenum err = glGetError();
+    const GLenum err = glGetError();
     if (err != GL_NO_ERROR)
     {
-        printf("ERROR: OpenGL VBO allocation failed: %x\n", err);
+        printf("ERROR: OpenGL instance buffer allocation failed: %x\n", err);
+        glDeleteBuffers(1, &newVBO);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
         return false;
     }
 
-    GLsizei stride = sizeof(GLVertex);
+    if (vbo)
+    {
+        releaseParticleBuffer();
+        glDeleteBuffers(1, &vbo);
+    }
+    vbo = newVBO;
+    vbo_capacity = newCapacity;
+    printf("Allocating VBO with capacity for %zu instances (%.2f MB)\n",
+           vbo_capacity, bufferSize / (1024.0 * 1024.0));
 
-    // Attribute 0: world position (px, py)
+    if (vao == 0) glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    const GLsizei stride = sizeof(float4);
+
     glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride,
-                          (void *)offsetof(GLVertex, px));
-    // Attribute 1: radius (removed screen center, now just radius)
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(GLVertex, radius));
-
-    // Attribute 2: color (cr, cg, cb, ca)
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, nullptr);
+    glVertexAttribDivisor(0, 1);
+    glDisableVertexAttribArray(1); // one uniform radius for all instances
     glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(GLVertex, cr));
-
-    // Attribute 3: offset (ox, oy)
-    glEnableVertexAttribArray(3);
-    glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(GLVertex, ox));
+    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, (void*)(3*sizeof(float)));
+    glVertexAttribDivisor(2, 1);
+    glDisableVertexAttribArray(3); // billboard offset comes from gl_VertexID
 
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
-
     return true;
 }
-
 
 // CHANGE: Orthographic projection matrix
 void setOrtho(float left, float right, float bottom, float top, float nearv, float farv, float *out4x4)
@@ -354,10 +311,10 @@ float y, p;
 
 
 void restartSimulation()
-{
-    settings.first_grid_build = true;
+{   if(settings.maxparticles <settings.totalBodies)settings.maxparticles =settings.totalBodies *5;
     settings.count = settings.totalBodies;
-    freeDynamicGrid();
+    releaseRendering();
+    freegrid();
     settings.samplecount = 0;
     freegpu();
     syncstruct();
@@ -366,7 +323,7 @@ void restartSimulation()
         printf("Failed to allocate GPU memory for %d particles\n", settings.maxparticles);
         
     }
-    if (!initDynamicGrid(settings.maxparticles))
+    if (!initlizegrid(settings.h*settings.cellSize))
     {
         printf("Failed to allocate dynamic grid for %d particles\n", settings.maxparticles);
         freegpu();
@@ -456,9 +413,11 @@ void initBoundingBox()
     settings.y = (int)ceil((settings.maxY - settings.minY) / settings.voxelSize);
     settings.z = (int)ceil((settings.maxz - settings.minZ) / settings.voxelSize);
 
-    if (settings.shaderType == 2) {
+    if (settings.shaderType == RayMarcher) {
         reallocgrid();
     }
+
+    if (positions) resizegrid(settings.h*settings.cellSize);
 }
 void calcKernels()
 {
@@ -485,36 +444,45 @@ void calcKernels()
 GLuint emptyvao;
 
 
+static void drawImage(GLuint image)
+{
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    // Composite the resolved frame over the scene without writing depth.
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glUseProgram(quadShader);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, image);
+    glUniform1i(rayTextureLocation, 0);
+    glBindVertexArray(emptyvao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBindVertexArray(0);
+    glUseProgram(0);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+}
+
 void drawAll()
 {
+    if (settings.shaderType == Cinematic) {
+        glClearColor(0,0,0,1);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        if (cinemaTexture()) {
+            float scale = std::min(float(currentWidth)/cinema.width, float(currentHeight)/cinema.height);
+            int w = int(cinema.width*scale), h = int(cinema.height*scale);
+            glViewport((currentWidth-w)/2, (currentHeight-h)/2, w, h);
+            drawImage(cinemaTexture());
+            glViewport(0,0,currentWidth,currentHeight);
+        }
+        return;
+    }
+
 
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    if(settings.shaderType==Cinematic) {
-        glDisable(GL_BLEND);
-        glDisable(GL_DEPTH_TEST);
-        glUseProgram(quadShader);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D,rayTex);
-        glUniform1i(glGetUniformLocation(quadShader,"rayTexture"),0);
-        glBindVertexArray(emptyvao);
-        glDrawArrays(GL_TRIANGLES,0,3);
-        glBindVertexArray(0);
-        glEnable(GL_DEPTH_TEST);
-        return;
-    }
-    // Ensure VBO is large enough (first frame, or after MaxFps growth).
-    // If it had to grow, re-register it with CUDA.
-    if (ensureVBOCapacity((size_t)settings.maxparticles * 3))
-    {
-        unregisterGLBuffer();
-        registerGLBuffer(vbo);
-    }
-
-   
-
-
     glm::mat4 proj = glm::perspective(
         glm::radians(camera.fov),
         (float)currentWidth / (float)currentHeight,
@@ -576,42 +544,66 @@ void drawAll()
     glBindVertexArray(0);
     glUseProgram(0);
 
-    bool rendered = fluidRenderer.render(vao, settings.count,
-                                         proj, viewMat,
-                                         settings.shaderType,
-                                         sky.sunDir,
-                                         camera.fov, aspect);
-	glDisable(GL_BLEND);
-    if (settings.shaderType==1)
+    if (settings.shaderType == Native)
     {
         glUseProgram(program);
         glUniformMatrix4fv(loc_uProj, 1, GL_FALSE, glm::value_ptr(proj));
         glUniformMatrix4fv(loc_uView, 1, GL_FALSE, glm::value_ptr(viewMat));
-        glUniform3fv(loc_uLightDir, 1, glm::value_ptr(sky.sunDir));
-        glUniform3f(loc_uCameraPos, settings.wx, settings.wy, settings.wz);
+        const glm::vec3 lightDirView = glm::normalize(glm::vec3(viewMat * glm::vec4(sky.sunDir, 0.0f)));
+        glUniform3fv(loc_uLightDir, 1, glm::value_ptr(lightDirView));
+        glEnable(GL_DEPTH_TEST);
+        glDepthMask(GL_TRUE);
+        glDepthFunc(GL_LESS);
 
+        // Point sprites are the cheapest billboards, but GL clips them by
+        // their centers and limits their size. Use them only when even the
+        // expanded simulation bounds are inside the frustum; otherwise the
+        // same instance records are drawn as ordinary screen-facing quads.
+        const glm::mat4 vp = proj * viewMat;
+        const float r = settings.size;
+        bool pointMode = nativePointRange[1] > 1.0f;
+        float minW = 1e30f;
+        for (int c=0; c<8 && pointMode; ++c)
+        {
+            const glm::vec4 corner(
+                (c&1) ? settings.maxX+r : settings.minX-r,
+                (c&2) ? settings.maxY+r : settings.minY-r,
+                (c&4) ? settings.maxz+r : settings.minZ-r, 1.0f);
+            const glm::vec4 clip = vp*corner;
+            pointMode = clip.w>0.0f && fabsf(clip.x)<=clip.w &&
+                        fabsf(clip.y)<=clip.w && fabsf(clip.z)<=clip.w;
+            minW = fminf(minW, clip.w);
+        }
+        if (pointMode)
+        {
+            const float maxDiameter = r*proj[1][1]*(float)currentHeight/minW;
+            pointMode = maxDiameter <= nativePointRange[1];
+        }
+        glUniform1i(loc_uPointMode, pointMode ? 1 : 0);
+        glUniform1f(loc_uViewportHeight, (float)currentHeight);
+        glUniform1f(loc_uParticleRadius, settings.size);
         glBindVertexArray(vao);
-        glDrawArrays(GL_TRIANGLES, 0, settings.count * 3);
+        if (pointMode)
+        {
+            glEnable(GL_PROGRAM_POINT_SIZE);
+            glDrawArraysInstanced(GL_POINTS, 0, 1, settings.count);
+            glDisable(GL_PROGRAM_POINT_SIZE);
+        }
+        else
+        {
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, settings.count);
+        }
         glBindVertexArray(0);
         glUseProgram(0);
     }
 
-    if (settings.shaderType == 2) {
-
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glEnable(GL_DEPTH_TEST);
-        glUseProgram(quadShader);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, rayTex);
-        glUniform1i(glGetUniformLocation(quadShader, "rayTexture"), 0);
-        glBindVertexArray(emptyvao);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-        glBindVertexArray(0);
-        glEnable(GL_DEPTH_TEST);
+    if (settings.shaderType == RayMarcher && rayRows.count) {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(0,currentHeight-rayRows.start-rayRows.count,currentWidth,rayRows.count);
+        drawImage(rayTex);
+        glDisable(GL_SCISSOR_TEST);
     }
 
-    
 }
 
 
@@ -649,6 +641,43 @@ float totalchange = 0.0f;
 
 #include "cinematic/density.cuh"
 #include "cinematic/session.h"
+
+// Frame the Ray Marcher preview like the output, including portrait and ultrawide.
+static bool drawCinemaPreview()
+{
+    const float aspect = float(cinema.width) / cinema.height;
+    const float screen = float(currentWidth) / currentHeight;
+    const float fov = camera.fov;
+    // Fit a wide shot horizontally, then crop unused rows or columns.
+    if (aspect > screen)
+        camera.fov = glm::degrees(2.f * atanf(tanf(glm::radians(.5f*fov)) * aspect/screen));
+    settings.Fov = camera.fov;
+    settings.shaderType = RayMarcher;
+    bool ok = render(vbo, rayTex);
+    if (ok) drawAll();
+    settings.shaderType = Cinematic;
+    settings.Fov = camera.fov = fov;
+    if (!ok) return false;
+
+    int w = std::min(currentWidth, int(currentHeight*aspect+.5f));
+    int h = std::min(currentHeight, int(currentWidth/aspect+.5f));
+    int x = (currentWidth-w)/2, y = (currentHeight-h)/2;
+    glEnable(GL_SCISSOR_TEST);
+    glClearColor(0,0,0,1);
+    auto bar = [](int x, int y, int w, int h) {
+        if (w>0 && h>0) {
+            glScissor(x,y,w,h);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+    };
+    bar(0,0,x,currentHeight);
+    bar(x+w,0,currentWidth-x-w,currentHeight);
+    bar(0,0,currentWidth,y);
+    bar(0,y+h,currentWidth,currentHeight-y-h);
+    glDisable(GL_SCISSOR_TEST);
+    return true;
+}
+
 
 void updateCameraVectors(Camera &cam)
 {
@@ -768,14 +797,10 @@ void framebuffer_size_callback(GLFWwindow *w, int width, int height)
 {
     if (width == 0 || height == 0)
         return;
-    if(settings.shaderType==Cinematic) {
-        progress.dirty=true;
-        if(filmControl.running()) toggleFilm();
-    }
     currentWidth = width;
     currentHeight = height;
     glViewport(0, 0, width, height);
-    fluidRenderer.resize(width, height);
+
     view.cx = width * 0.5f;
     view.cz = height * 0.5f;
     view.height = (float)height;
@@ -805,8 +830,13 @@ void framebuffer_size_callback(GLFWwindow *w, int width, int height)
 
 
 }
-int main()
+#include <cstring>
+#include "cinematic/check_gpu.h"
+
+int main(int argc, char** argv)
 {
+    const bool selfTest = argc==2 && std::strcmp(argv[1], "--cinematic-test")==0;
+    bool passed = true;
     srand((unsigned)time(nullptr));
     // CHANGE: Initialize GLFW instead of SFML
     if (!glfwInit())
@@ -818,6 +848,7 @@ int main()
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
+    if (selfTest) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *window = glfwCreateWindow(screenWidth, screenHeight, "fluid Simulation - OpenGL", nullptr, nullptr);
     if (!window)
     {
@@ -841,7 +872,6 @@ int main()
     
     glViewport(0, 0, screenWidth, screenHeight);
 
-    fluidRenderer.init(screenWidth, screenHeight);
     // CHANGE: Setup callbacks before ImGui
     updateCameraVectors(camera);
     glfwSetCursorPosCallback(window, cursorPosCallback);
@@ -856,7 +886,7 @@ int main()
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO &io = ImGui::GetIO();
-    (void)io;
+    if (selfTest) io.IniFilename=nullptr;
     ImGui::StyleColorsDark();
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     const char *glsl_version = "#version 330";
@@ -871,6 +901,10 @@ int main()
     loc_uView = glGetUniformLocation(program, "uView");
     loc_uLightDir = glGetUniformLocation(program, "uLightDir");
     loc_uCameraPos = glGetUniformLocation(program, "uCameraPos");
+    loc_uPointMode = glGetUniformLocation(program, "uPointMode");
+    loc_uViewportHeight = glGetUniformLocation(program, "uViewportHeight");
+    loc_uParticleRadius = glGetUniformLocation(program, "uParticleRadius");
+    glGetFloatv(GL_ALIASED_POINT_SIZE_RANGE, nativePointRange);
 
     floor_uProj = glGetUniformLocation(floorProgram, "uProj");
     floor_uView = glGetUniformLocation(floorProgram, "uView");
@@ -924,26 +958,20 @@ int main()
         printf("Failed to initialize GPU memory. Exiting.\n");
         return -1;
     }
-    if (!initDynamicGrid(settings.maxparticles))
+    if (!initlizegrid(settings.h*settings.cellSize))
     {
-        printf("Failed to initialize dynamic grid. Exiting.\n");
+        printf("Failed to initialize grid. Exiting.\n");
         freegpu();
         return -1;
     }
-    ensureVBOCapacity((size_t)settings.maxparticles * 3);
-    registerGLBuffer(vbo);
+    if (!ensureVBOCapacity(settings.count)) return -1;
     initQuadShader();
 	rayinit(currentWidth, currentHeight);
     glGenVertexArrays(1, &emptyvao);
 
+    settings.samplecount = 0;
     registerBodies();
 
-    restartSimulation();
-    const float targetFPS = 60.0f;
-    const float upperThreshold = 65.0f;
-    const float lowerThreshold = 55.0f;
-
-    float debugtime = 0.0f;
 
     double lastTime = glfwGetTime();
     double fpsClock = lastTime;
@@ -960,17 +988,17 @@ int main()
 
   
 
-    while (!glfwWindowShouldClose(window))
+    if (selfTest) passed=checkCinemaGPU();
+    while (!selfTest && !glfwWindowShouldClose(window))
     {
         
         glfwPollEvents();
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
-        const bool wasCinema=settings.shaderType==Cinematic;
+        bool wasCinema = settings.shaderType == Cinematic;
         if (settings.gui) { ui_init(); }
-        const bool offline=settings.shaderType==Cinematic;
-        if(wasCinema && !offline && settings.movingbox) reallocgrid();
+        bool offline = settings.shaderType == Cinematic;
 
         if (!offline && settings.count >= (settings.maxparticles) * 0.98f)
         {
@@ -981,7 +1009,7 @@ int main()
         double now = glfwGetTime();
         double frameTime = now - lastTime;
         lastTime = now;
-        if(!offline && !wasCinema) settings.accumulator += (float)frameTime;
+        if (!offline && !wasCinema) settings.accumulator += (float)frameTime;
         float dt = (float)frameTime;
 
         updateCameraMovement(window, dt);
@@ -1017,7 +1045,7 @@ int main()
 		
         
         if (offline) tickCinema();
-        else if (wasCinema) { /* show restored mode before advancing */ }
+        else if (wasCinema) { /* Present the restored mode before the next physics tick. */ }
         else if (settings.recordSim)
         {
             if (settings.movingbox)changeboundsdynamic();
@@ -1027,7 +1055,6 @@ int main()
         else
         {
 
-            float effectiveDt = fminf(settings.accumulator, settings.fixedDt * 4.0f);
             while (settings.accumulator >= settings.fixedDt)
             {
                 if (settings.movingbox)changeboundsdynamic();
@@ -1039,26 +1066,23 @@ int main()
             }
             
         }
-        // Reuse the native interop VBO while framing, without updating heat.
-        if(offline && filmControl.preview()) {
-            if (ensureVBOCapacity((size_t)settings.maxparticles * 3)) registerGLBuffer(vbo);
-            settings.shaderType=1;
-            const bool heat=settings.heateffect;
-            settings.heateffect=false;
-            render();
-            settings.heateffect=heat;
-        } else if(!offline) render();
-
-      
+        if (settings.shaderType == Native && (size_t)settings.count > vbo_capacity &&
+            !ensureVBOCapacity(settings.count)) break;
+        const bool preview = offline && filmControl.preview();
         glClearColor(settings.bgColorR, settings.bgColorG, settings.bgColorB, 1.0f);
-
-        drawAll();
-        if(offline) settings.shaderType=Cinematic;
+        if (preview) {
+            if (!drawCinemaPreview()) break;
+        } else {
+            if (!offline && !render(vbo, rayTex)) break;
+            drawAll();
+        }
 
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
         glfwSwapBuffers(window);
+        if (preview)
+            glfwWaitEventsTimeout(.006);
 
         // FPS measurement
         double elapsed = now - fpsClock;
@@ -1078,23 +1102,27 @@ int main()
         }
         settings.fuc_ms = (settings.avgFps > 0.0f) ? 1000.0f / settings.avgFps : 0.0f;
     }
-    leaveCinema();
-    printf("bboxVAO=%u bboxVBO=%u bboxProgram=%u\n",
-           bboxVAO, bboxVBO, bboxProgram);
-
-    unregisterGLBuffer();
-    unregisterraymarch();
    
+
+    leaveCinema();
+    releaseRendering();
+    freegrid();
+    freegpu();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
 
+    glDeleteProgram(bboxProgram);
+    glDeleteProgram(floorProgram);
+    glDeleteBuffers(1, &floorVBO);
+    glDeleteBuffers(1, &bboxVBO);
+    glDeleteVertexArrays(1, &floorVAO);
+    glDeleteVertexArrays(1, &bboxVAO);
+    glDeleteVertexArrays(1, &emptyvao);
     if (program)
         glDeleteProgram(program);
     if (quadShader)
         glDeleteProgram(quadShader);
-    if (rayPBO)
-        glDeleteBuffers(1, &rayPBO);
     if (rayTex)
         glDeleteTextures(1, &rayTex);
     if (vbo)
@@ -1102,10 +1130,9 @@ int main()
   
     if (vao)
         glDeleteVertexArrays(1, &vao);
-    fluidRenderer.cleanup();
+
     glfwDestroyWindow(window);
     glfwTerminate();
 
-    return 0;
+    return passed ? 0 : 2;
 }
-

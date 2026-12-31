@@ -14,15 +14,13 @@
 
 #include "state.cuh"
 #include "mem.cuh"
-#include "spatial.cuh"
+#include "spatial/spatial.cuh"
 #include "particle.cuh"
 #include "kernels.cuh"
 #include "debug.cuh"
 
 extern "C" void computephysics(float dt)
 {
-    int blocks = (settings.count + THREADS - 1) / THREADS;
-    int totalBodies = settings.count;
    
     float d_cellsize = settings.h * settings.cellSize; // tweaak it gng
 
@@ -42,9 +40,7 @@ extern "C" void computephysics(float dt)
 
             if (settings.sph)
             {
-                // builds grid and sorted arrays with pridicted positions
-                 buildDynamicGrid(d_cellsize, positions, deltaTime); 
-
+               build_grid(d_cellsize,deltaTime);
 
                 fluidfuctions(d_cellsize,deltaTime);
 
