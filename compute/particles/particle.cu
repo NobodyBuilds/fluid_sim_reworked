@@ -311,7 +311,7 @@ void updatebodies(float deltaTime){
 }
 
 
-__global__ void checkOutOfBounds(int n, float4* pos, int* cob)
+__global__ void checkOutOfBounds(int n, const float4 *__restrict__ pos, int *cob)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;

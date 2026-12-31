@@ -1,28 +1,25 @@
 #pragma once
 #include <cuda_runtime.h>
 
-bool registerGLBuffer(unsigned int vboId);
-void unregisterGLBuffer();
-void initraymarch(unsigned int rayPBO, unsigned int rayTex);
-void unregisterraymarch();
-bool render();
+bool render(unsigned int vbo, unsigned int rayTex);
+void releaseParticleBuffer();
+void releaseRendering();
 void reallocgrid();
 
-struct GLVertex
-{
-    float px, py, pz;
-    float radius;
-    float cr, cg, cb, ca;
-    float ox, oy;
-    float wx, xy, xz;
+struct RayRows { int start, count; };
+extern RayRows rayRows;
+
+// Each renderer owns a separate pixel unpack buffer. CUDA owns the mapped
+// storage only between map() and present(). Release before destroying GL.
+class InteropPixels {
+    unsigned int buffer = 0;
+    cudaGraphicsResource* resource = nullptr;
+    size_t capacity = 0;
+public:
+    InteropPixels() = default;
+    InteropPixels(const InteropPixels&) = delete;
+    InteropPixels& operator=(const InteropPixels&) = delete;
+    uchar4* map(int width, int height);
+    bool present(unsigned int texture, int width, int firstRow, int rows);
+    void release();
 };
-
-__global__ void packToVBOKernel(
-    int n,
-    const float4* __restrict__ pos,
-    const float4* __restrict__ vel,
-    float4* acl,
-
-    GLVertex* vbo, bool heat, float heatMultipler, float dt, float heatDecay, float size,
-    float R, float G, float B
-);

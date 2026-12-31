@@ -4,6 +4,7 @@ bin/
 obj/
 out/
 Debug/
+tests/
 Release/
 x64/
 x86/
@@ -25,6 +26,8 @@ x86/
 *.ilk
 *.bat
 !/build_cuda.bat
+!/tests/test.bat
+/tests/benchmark_analysis/
 
 # CUDA
 *.cubin
@@ -49,3 +52,4 @@ CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
 Makefile
+

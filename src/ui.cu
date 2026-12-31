@@ -19,6 +19,7 @@
 #include <algorithm>
 #include "settings.cuh"
 #include "render.cuh"
+#include "cinematic.cuh"
 #include "state.cuh"
 #include "main.h"
 #include "floor.cuh"
@@ -355,7 +356,7 @@ static void DrawFluidContent()
             ImGui::InputFloat("visc lap", &settings.viscosity, 0, 0, "%.4e");
             ImGui::InputFloat("self rho", &settings.Sdensity, 0, 0, "%.4e");
             ImGui::InputFloat("near self", &settings.ndensity, 0, 0, "%.4e");
-            ImGui::Text("neighbor count: min:%d  max: %d  avg: %.1f", settings.min_n, settings.max_n, settings.avg_n);
+            ImGui::Text("neighbor count: min:%d  max: %d  avg: %.1f", settings.min_n, settings.max_n, double(settings.avg_n));
             ImGui::Text("density: min:%.4f  max: %.4f  avg: %.4f", settings.min_density, settings.max_density, settings.avg_density);
             ImGui::Text("near density: min:%.4f  max: %.4f  avg: %.4f", settings.min_neardensity, settings.max_neardensity, settings.avg_neardensity);
             ImGui::EndDisabled();
@@ -439,7 +440,7 @@ static void DrawParticlesContent()
     // ── Heat colour ───────────────────────────────────────────────────────────
     Sec("Heat Colour");
     ImGui::Checkbox("Enable##pth", &settings.heateffect); SYNC;
-    ImGui::SetItemTooltip("Shift particle colour by kinetic energy.  Blue = slow.  Red = fast.\n(Invisible in screen-space water render mode — switch to Particles mode.)");
+    ImGui::SetItemTooltip("Shift particle colour by kinetic energy.  Blue = slow.  Red = fast.");
     if (settings.heateffect)
     {
         ImGui::SliderFloat("Gen##pth", &settings.heatMultiplier, 0.1f, 20.f, "%.1f"); SYNC;
@@ -696,9 +697,10 @@ static void DrawWorldContent()
     ImGui::TextDisabled("Speed / Substeps are in the Quick tab.");
     ImGui::Spacing();
     ImGui::InputFloat("Fixed dt##wd", &settings.fixedDt, 0.f, 0.f, "%.6f"); SYNC;
+    if (!(settings.fixedDt > 0.f)) settings.fixedDt = 1.f / 60.f;
     ImGui::SetItemTooltip(
         "Physics timestep in seconds.\n"
-        "Default 1/120 = 0.008333 s.\n"
+        "Default 1/60 = 0.016667 s.\n"
         "Smaller = more accurate but heavier.");
 }
 
@@ -708,67 +710,15 @@ static void DrawRenderContent()
     // ── Mode ─────────────────────────────────────────────────────────────────
     Sec("Mode");
     {
-        static const char* modeNames[] = {
-            "0  Screen-Space Water",
-            "1  Particles  (lit spheres)",
-            "2  volumemetric fluid with rays"
-        };
-        if (ImGui::Combo("##rnmode", &settings.shaderType, modeNames, 3)) syncsettings = true;
-       
+        if (ImGui::Button("Native")) settings.shaderType = Native;
+        ImGui::SameLine();
+        if (ImGui::Button("Ray Marcher")) settings.shaderType = RayMarcher;
+        ImGui::SameLine();
+        if (ImGui::Button("Cinematic")) { selectCinema(); return; }
+        ImGui::TextDisabled("Active   %s",settings.shaderType == Native ? "Native" : "Ray Marcher");
     }
 
-    // ── Water — mode 0 only ───────────────────────────────────────────────────
-    if (settings.shaderType == 0)
-    {
-        Sec("Water Colour");
-        if (ImGui::ColorEdit3("Shallow##rn", &settings.shallowColorR)) syncsettings = true;
-        ImGui::SetItemTooltip("Colour at thin regions / fluid surface.  Visible where particles barely overlap.");
-        if (ImGui::ColorEdit3("Deep##rn", &settings.deepColorR)) syncsettings = true;
-        ImGui::SetItemTooltip("Colour deep inside the fluid body.  Beer-Lambert absorption drives the transition.");
-
-        Sec("Absorption");
-        ImGui::SliderFloat("Coeff##rnabs", &settings.absorption, 0.1f, 8.0f, "%.2f"); SYNC;
-        ImGui::SetItemTooltip(
-            "Beer-Lambert absorption scale.\n"
-            "0.3 = crystal-clear.   0.9 = default water.   5.0 = murky / deep ocean.");
-
-        // F2: per-channel extinction
-        Sec("Extinction (RGB Beer-Lambert)");
-        if (ImGui::ColorEdit3("Extinction##rn", &settings.extinctionR)) syncsettings = true;
-        ImGui::SetItemTooltip(
-            "Per-channel absorption coefficients.\n"
-            "High R = red absorbed quickly → ocean blue interior.\n"
-            "Lague reference: (1.8, 0.5, 0.3).\n"
-            "Multiplied with Absorption Coeff above.");
-
-        // Refraction
-        Sec("Refraction");
-        ImGui::SliderFloat("Ray March##rnref", &settings.refrMult, 0.0f, 5.0f, "%.3f"); SYNC;
-        ImGui::SetItemTooltip(
-            "Refraction ray march multiplier.\n"
-            "Scales how far the refracted ray is projected through the fluid thickness.\n"
-            "Uses full Snell's law (IOR 1.33). 0.5 = default. 0 = no refraction distortion.");
-
-        Sec("Surface Blur");
-        ImGui::SliderFloat("World Radius##rnbs", &settings.blurWorldRadius, 0.01f, 3.0f, "%.3f"); SYNC;
-        ImGui::SetItemTooltip(
-            "World-space bilateral kernel radius.\n"
-            "Adapts to depth — near particles get wider kernel, far ones narrower.\n"
-            "Match to approximately 1x your particle radius h. Default 0.35.");
-        ImGui::SliderFloat("Smooth Strength##rnbst", &settings.blurStrength, 0.01f, 2.0f, "%.3f"); SYNC;
-        ImGui::SetItemTooltip(
-            "Gaussian sigma scale. Higher = broader, smoother surface.\n"
-            "Lower = individual particles more distinct. Default 0.85.");
-        ImGui::SliderFloat("Depth Falloff##rnbd", &settings.blurDiffStrength, 0.1f, 10.0f, "%.1f"); SYNC;
-        ImGui::SetItemTooltip(
-            "Depth-similarity weight. Higher = sharper fluid silhouette.\n"
-            "Lower = blur bleeds across depth discontinuities. Default 8.0.");
-        ImGui::InputInt("Max Radius (px)##rnbmr", &settings.blurMaxRadius); SYNC;
-        if (settings.blurMaxRadius < 2)  settings.blurMaxRadius = 2;
-        if (settings.blurMaxRadius > 256) settings.blurMaxRadius = 256;
-        ImGui::SetItemTooltip("Screen-space pixel radius cap. Prevents runaway kernels at close range.");
-    }
-    if(settings.shaderType == 2){
+    if(settings.shaderType == RayMarcher){
         Sec("Volume Rendering");
         if (ImGui::DragFloat("Voxel Size##vr", &settings.voxelSize, 0.001f, 0.01f, 10.0f, "%.3f")) {
             reallocgrid();
@@ -792,7 +742,7 @@ static void DrawRenderContent()
     // ── Background — always visible ────────────────────────────────────────────
     Sec("Background");
     if (ImGui::ColorEdit3("BG##rn", &settings.bgColorR)) syncsettings = true;
-    ImGui::SetItemTooltip("Clear colour behind the simulation.  Dark blue-grey complements water in mode 0.");
+    ImGui::SetItemTooltip("Clear colour behind the simulation.");
 }
 
 
@@ -892,8 +842,7 @@ static void DrawHelpContent()
         };
 
     Tip("Performance tip",
-        "For maximum FPS, switch to Particle (mode 1) rendering in the Render tab.  "
-        "Screen-space water requires multiple render passes.");
+        "For maximum FPS, select Native in the Render tab.");
     Tip("h — smoothing radius",
         "Master kernel scale.  Larger = more neighbours = thicker fluid.  "
         "All coefficients recomputed on change.");
@@ -916,13 +865,15 @@ static void DrawHelpContent()
     ImGui::TextDisabled("3D SPH — CUDA + OpenGL");
     ImGui::TextDisabled("Muller poly6 / spiky kernels");
     ImGui::TextDisabled("Symplectic Euler integration");
-    ImGui::TextDisabled("CUDA / GL VBO interop");
+    ImGui::TextDisabled("CUDA / OpenGL interop");
     ImGui::TextDisabled("Spatial hash  ->  radix sort  ->  reorder");
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
 //  ui_init  —  called every frame
 // ═════════════════════════════════════════════════════════════════════════════
+#include "cinematic/panel.h"
+
 void ui_init()
 {
     /*ImGui_ImplOpenGL3_NewFrame();
@@ -937,6 +888,7 @@ void ui_init()
     ImGuiIO& io = ImGui::GetIO();
     const float SW = io.DisplaySize.x;
     const float SH = io.DisplaySize.y;
+    if (settings.shaderType == Cinematic) { DrawCinemaPanel(SW,SH); return; }
 
     // ── HUD  — top-left corner ────────────────────────────────────────────────
     {

@@ -129,7 +129,8 @@ __device__ int3 getcellcords(float4 pos, float cellsize)
     return {ix, iy, iz};
 }
 
-__global__ void fillgrid(int n, float cellsize, float4 *pos, int *particlecell, int *particleindex)
+__global__ void fillgrid(int n, float cellsize, const float4 *__restrict__ pos,
+                         int *particlecell, int *particleindex)
 {
 
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -159,7 +160,8 @@ __global__ void apply_pridected_pos(int n, float dt, const float4 *__restrict__ 
     acclout[i] = a;
 }
 
-__global__ void setbounds(int particleCount, size_t cellCount, const int *cells, int *startidx, int *endidx)
+__global__ void setbounds(int particleCount, size_t cellCount, const int *__restrict__ cells,
+                          int *startidx, int *endidx)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -201,4 +203,7 @@ void build_grid(float cellsize, float dt)
     setbounds<<<blocks, threads>>>(settings.count, total_cells, sorted_particlecell, startidx, endidx);
 
     apply_pridected_pos<<<blocks, threads>>>(settings.count, dt, positions, positions_sorted, velocity, velocity_sorted, accelration, accelration_sorted, sorted_particleindex);
+
+        
+
 }

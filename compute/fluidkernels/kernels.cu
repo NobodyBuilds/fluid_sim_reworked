@@ -31,7 +31,8 @@ __device__ void solvedensity(float4 p, float4 pj, float &rho, float &rhon, int &
     }
 }
 
-__global__ void computeDensity(float cellSize, float4 *pos, float4 *vel, int *start, int *end)
+__global__ void computeDensity(float cellSize, float4 *pos, float4 *vel,
+                               const int *__restrict__ start, const int *__restrict__ end)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= d.count)
@@ -152,7 +153,10 @@ __device__ void solvepressure(float4 p, float4 pj, float4 vj, float3 vi, int &nc
     }
 }
 
-__global__ void computePressure(float cellSize, const float4 *__restrict__ pos, float4 *acl, float4 *vel, int *startidx, int *endidx, int *ncount, float3 *xsph)
+__global__ void computePressure(float cellSize, const float4 *__restrict__ pos,
+                                float4 *acl, const float4 *__restrict__ vel,
+                                const int *__restrict__ startidx, const int *__restrict__ endidx,
+                                int *ncount, float3 *xsph)
 {
 
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -254,7 +258,9 @@ __global__ void computePressure(float cellSize, const float4 *__restrict__ pos, 
     acl[i] += accl;
 }
 
-__global__ void scatterarray(int numParticles, float dt, float4 *aclin, float4 *aclout, float4 *vel, float3 *xsph, int *index)
+__global__ void scatterarray(int numParticles, float dt, const float4 *__restrict__ aclin,
+                             float4 *aclout, float4 *vel, const float3 *__restrict__ xsph,
+                             const int *__restrict__ index)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= numParticles)
@@ -277,11 +283,11 @@ __global__ void scatterarray(int numParticles, float dt, float4 *aclin, float4 *
 void fluidfuctions(float d_cellsize, float deltaTime)
 {
 
-    int blocks = (settings.count + 256 - 1) / 256;
+    int blocks = (settings.count + 1024 - 1) / 1024;
 
-    computeDensity<<<blocks, THREADS>>>(d_cellsize, positions_sorted, velocity_sorted, startidx, endidx);
+    computeDensity<<<blocks, 1024>>>(d_cellsize, positions_sorted, velocity_sorted, startidx, endidx);
 
-    computePressure<<<blocks, THREADS>>>(d_cellsize, positions_sorted, accelration_sorted, velocity_sorted, startidx, endidx, ncount, xsph_delta);
+    computePressure<<<blocks, 1024>>>(d_cellsize, positions_sorted, accelration_sorted, velocity_sorted, startidx, endidx, ncount, xsph_delta);
 
-    scatterarray<<<blocks, THREADS>>>(settings.count, deltaTime, accelration_sorted, accelration, velocity, xsph_delta, sorted_particleindex);
+    scatterarray<<<blocks, 1024>>>(settings.count, deltaTime, accelration_sorted, accelration, velocity, xsph_delta, sorted_particleindex);
 }

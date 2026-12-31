@@ -1,5 +1,7 @@
 ﻿#pragma once
 #include <cuda.h>
+enum RenderMode { Native = 1, RayMarcher, Cinematic };
+
 struct param
 {
 
@@ -70,10 +72,6 @@ struct param
 
 	float bgColorR = 0.11373f, bgColorG = 0.11373f, bgColorB = 0.11373f;
 
-	float shallowColorR = 0.05f, shallowColorG = 0.55f, shallowColorB = 0.65f;
-	float deepColorR = 0.01f, deepColorG = 0.06f, deepColorB = 0.18f;
-	float absorption = 2.0f;
-
 	float neargrad = 0.0f;
 	float particlecolorR = 0.0f, particlecolorG = 0.1f, particlecolorB = 0.9f;
 	float maxframetime = 16.67;
@@ -88,10 +86,6 @@ struct param
 	float sunIntensity = 1.5f;
 	// float shadowStrength = 1.5f;
 
-	float blurWorldRadius = 1.3870f; // world-space kernel radius
-	float blurStrength = 0.250f;	 // sigma scale factor
-	float blurDiffStrength = 0.1f;	 // depth-similarity falloff
-	float refrMult = 1.8f;			 // refraction ray march scale
 	float scale = 0.13f;
 	float densityoffset = 0.09f;
 	float voxelSize = 2.0f;
@@ -115,8 +109,7 @@ struct param
 	int flowcount = 18;
 	int substeps = 3;
 	int fpsCount = 0;
-	int shaderType = 1;
-	int blurMaxRadius = 32;
+	RenderMode shaderType = Native;
 
 	bool sph = true;
 	bool pause = true;
