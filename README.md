@@ -6,7 +6,7 @@ A real-time 3D fluid simulator built with CUDA and OpenGL. The simulation uses s
 
 | Area | Change | Contributor |
 | --- | --- | --- |
-| Spatial grid | Replaced the dynamic grid with a uniform grid based on the simulation bounds. CUB radix sort groups particles by cell so each neighbor search can read a contiguous range. | Keshav Sharma |
+| Spatial grid | Replaced the dynamic grid with a uniform grid based on the simulation bounds. CUB radix sort groups particles by cell so each neighbor search can read a contiguous range. | nobodyBuilds|
 | Grid resizing | Allocated extra space along each axis so small changes to the bounds reuse existing GPU memory. | nobodyBuilds |
 | Native particles | Packed particle data into a shared OpenGL buffer. Dense scenes can draw particles front to back to skip hidden fragments. | Codex |
 | Ray Marcher | Skipped empty voxel tiles and limited rendering to screen rows that can contain fluid. CUDA writes pixels directly into an OpenGL buffer. | Codex |
