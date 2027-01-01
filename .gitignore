@@ -27,7 +27,7 @@ x86/
 *.bat
 !/tests/test.bat
 /tests/benchmark_analysis/
-
+imgui/** linguist-vendored
 # CUDA
 *.cubin
 *.fatbin
