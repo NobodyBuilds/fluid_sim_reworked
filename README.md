@@ -1,6 +1,6 @@
 # Fluid Simulation Rework
 
-A real-time 3D fluid simulator built with CUDA and OpenGL. The simulation uses smoothed particle hydrodynamics (SPH). Switch between **Native** to see individual particles and **Ray Marcher** to see the fluid surface.
+rework and optimzations done on my previous repo https://github.com/NobodyBuilds/fluid_sim
 
 ## What changed
 
