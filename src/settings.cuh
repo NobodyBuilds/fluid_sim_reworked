@@ -1,6 +1,6 @@
 ﻿#pragma once
 #include <cuda.h>
-enum RenderMode { Native = 1, RayMarcher, Cinematic };
+enum RenderMode { Native = 1, RayMarcher };
 
 struct param
 {
@@ -117,7 +117,7 @@ struct param
 	bool addParticle = false;
 	bool boundingBox = true;
 	bool debug = false;
-	bool recordSim = false;
+	bool simulateLongRun = false;
 	bool spawnstate = true;
 	bool h_cob;
 	bool gui = true;

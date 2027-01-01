@@ -28,6 +28,16 @@ static std::filesystem::path shaderDirectory() {
             return directory;
         }
     }
+#elif defined(__linux__)
+    std::error_code ec;
+    const auto executable = std::filesystem::read_symlink("/proc/self/exe", ec);
+    if (!ec) {
+        const auto directory = executable.parent_path();
+        if (std::filesystem::exists(directory / "sky.vert") &&
+            std::filesystem::exists(directory / "sky.frag")) {
+            return directory;
+        }
+    }
 #endif
     return "src";
 }

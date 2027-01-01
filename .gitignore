@@ -3,7 +3,7 @@ build/
 bin/
 obj/
 out/
-Debug/
+/Debug/
 tests/
 Release/
 x64/
@@ -25,7 +25,6 @@ x86/
 *.pdb
 *.ilk
 *.bat
-!/build_cuda.bat
 !/tests/test.bat
 /tests/benchmark_analysis/
 

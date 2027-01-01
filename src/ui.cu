@@ -19,7 +19,6 @@
 #include <algorithm>
 #include "settings.cuh"
 #include "render.cuh"
-#include "cinematic.cuh"
 #include "state.cuh"
 #include "main.h"
 #include "floor.cuh"
@@ -287,8 +286,8 @@ static void DrawQuickContent()
         if (settings.substeps < 1) settings.substeps = 1;
         ImGui::SetItemTooltip("Physics steps per frame.  Higher = more stable at large k, but costs linearly more GPU time.");
 
-        ImGui::Checkbox("Simulate long run##q", &settings.recordSim); SYNC;
-        ImGui::SetItemTooltip("Renders every frame without skipping.  Useful for recording or high-count simulations.");
+        ImGui::Checkbox("Simulate long run##q", &settings.simulateLongRun); SYNC;
+        ImGui::SetItemTooltip("Advance one fixed simulation step per rendered frame.");
 
         // ── Key physics (quick-access; full detail in Fluid tab) ─────────────────
         Sec("Key Physics");
@@ -713,8 +712,6 @@ static void DrawRenderContent()
         if (ImGui::Button("Native")) settings.shaderType = Native;
         ImGui::SameLine();
         if (ImGui::Button("Ray Marcher")) settings.shaderType = RayMarcher;
-        ImGui::SameLine();
-        if (ImGui::Button("Cinematic")) { selectCinema(); return; }
         ImGui::TextDisabled("Active   %s",settings.shaderType == Native ? "Native" : "Ray Marcher");
     }
 
@@ -872,7 +869,6 @@ static void DrawHelpContent()
 // ═════════════════════════════════════════════════════════════════════════════
 //  ui_init  —  called every frame
 // ═════════════════════════════════════════════════════════════════════════════
-#include "cinematic/panel.h"
 
 void ui_init()
 {
@@ -888,7 +884,6 @@ void ui_init()
     ImGuiIO& io = ImGui::GetIO();
     const float SW = io.DisplaySize.x;
     const float SH = io.DisplaySize.y;
-    if (settings.shaderType == Cinematic) { DrawCinemaPanel(SW,SH); return; }
 
     // ── HUD  — top-left corner ────────────────────────────────────────────────
     {

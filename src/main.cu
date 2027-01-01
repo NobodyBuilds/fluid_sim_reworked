@@ -1,11 +1,10 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
-#include  <glm\gtc\type_ptr.hpp>
-#include <glm\gtc\matrix_transform.hpp>
+#include  <glm/gtc/type_ptr.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
-#include "cinematic.cuh"
 #include "main.h"
 #include "ui.h"
 #include <string>
@@ -466,20 +465,6 @@ static void drawImage(GLuint image)
 
 void drawAll()
 {
-    if (settings.shaderType == Cinematic) {
-        glClearColor(0,0,0,1);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        if (cinemaTexture()) {
-            float scale = std::min(float(currentWidth)/cinema.width, float(currentHeight)/cinema.height);
-            int w = int(cinema.width*scale), h = int(cinema.height*scale);
-            glViewport((currentWidth-w)/2, (currentHeight-h)/2, w, h);
-            drawImage(cinemaTexture());
-            glViewport(0,0,currentWidth,currentHeight);
-        }
-        return;
-    }
-
-
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -639,46 +624,6 @@ float totalchange = 0.0f;
     }
 
 
-#include "cinematic/density.cuh"
-#include "cinematic/session.h"
-
-// Frame the Ray Marcher preview like the output, including portrait and ultrawide.
-static bool drawCinemaPreview()
-{
-    const float aspect = float(cinema.width) / cinema.height;
-    const float screen = float(currentWidth) / currentHeight;
-    const float fov = camera.fov;
-    // Fit a wide shot horizontally, then crop unused rows or columns.
-    if (aspect > screen)
-        camera.fov = glm::degrees(2.f * atanf(tanf(glm::radians(.5f*fov)) * aspect/screen));
-    settings.Fov = camera.fov;
-    settings.shaderType = RayMarcher;
-    bool ok = render(vbo, rayTex);
-    if (ok) drawAll();
-    settings.shaderType = Cinematic;
-    settings.Fov = camera.fov = fov;
-    if (!ok) return false;
-
-    int w = std::min(currentWidth, int(currentHeight*aspect+.5f));
-    int h = std::min(currentHeight, int(currentWidth/aspect+.5f));
-    int x = (currentWidth-w)/2, y = (currentHeight-h)/2;
-    glEnable(GL_SCISSOR_TEST);
-    glClearColor(0,0,0,1);
-    auto bar = [](int x, int y, int w, int h) {
-        if (w>0 && h>0) {
-            glScissor(x,y,w,h);
-            glClear(GL_COLOR_BUFFER_BIT);
-        }
-    };
-    bar(0,0,x,currentHeight);
-    bar(x+w,0,currentWidth-x-w,currentHeight);
-    bar(0,0,currentWidth,y);
-    bar(0,y+h,currentWidth,currentHeight-y-h);
-    glDisable(GL_SCISSOR_TEST);
-    return true;
-}
-
-
 void updateCameraVectors(Camera &cam)
 {
     float yawRad = glm::radians(cam.yaw);
@@ -830,13 +775,9 @@ void framebuffer_size_callback(GLFWwindow *w, int width, int height)
 
 
 }
-#include <cstring>
-#include "cinematic/check_gpu.h"
 
-int main(int argc, char** argv)
+int main()
 {
-    const bool selfTest = argc==2 && std::strcmp(argv[1], "--cinematic-test")==0;
-    bool passed = true;
     srand((unsigned)time(nullptr));
     // CHANGE: Initialize GLFW instead of SFML
     if (!glfwInit())
@@ -848,7 +789,6 @@ int main(int argc, char** argv)
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
-    if (selfTest) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow *window = glfwCreateWindow(screenWidth, screenHeight, "fluid Simulation - OpenGL", nullptr, nullptr);
     if (!window)
     {
@@ -886,7 +826,7 @@ int main(int argc, char** argv)
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO &io = ImGui::GetIO();
-    if (selfTest) io.IniFilename=nullptr;
+    (void)io;
     ImGui::StyleColorsDark();
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     const char *glsl_version = "#version 330";
@@ -988,19 +928,16 @@ int main(int argc, char** argv)
 
   
 
-    if (selfTest) passed=checkCinemaGPU();
-    while (!selfTest && !glfwWindowShouldClose(window))
+    while (!glfwWindowShouldClose(window))
     {
         
         glfwPollEvents();
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
-        bool wasCinema = settings.shaderType == Cinematic;
         if (settings.gui) { ui_init(); }
-        bool offline = settings.shaderType == Cinematic;
 
-        if (!offline && settings.count >= (settings.maxparticles) * 0.98f)
+        if (settings.count >= (settings.maxparticles) * 0.98f)
         {
             settings.addParticle = false;
         }
@@ -1009,7 +946,7 @@ int main(int argc, char** argv)
         double now = glfwGetTime();
         double frameTime = now - lastTime;
         lastTime = now;
-        if (!offline && !wasCinema) settings.accumulator += (float)frameTime;
+        settings.accumulator += (float)frameTime;
         float dt = (float)frameTime;
 
         updateCameraMovement(window, dt);
@@ -1044,9 +981,7 @@ int main(int argc, char** argv)
 
 		
         
-        if (offline) tickCinema();
-        else if (wasCinema) { /* Present the restored mode before the next physics tick. */ }
-        else if (settings.recordSim)
+        if (settings.simulateLongRun)
         {
             if (settings.movingbox)changeboundsdynamic();
             updatePhysics(settings.fixedDt);
@@ -1068,21 +1003,14 @@ int main(int argc, char** argv)
         }
         if (settings.shaderType == Native && (size_t)settings.count > vbo_capacity &&
             !ensureVBOCapacity(settings.count)) break;
-        const bool preview = offline && filmControl.preview();
+        if (!render(vbo, rayTex)) break;
         glClearColor(settings.bgColorR, settings.bgColorG, settings.bgColorB, 1.0f);
-        if (preview) {
-            if (!drawCinemaPreview()) break;
-        } else {
-            if (!offline && !render(vbo, rayTex)) break;
-            drawAll();
-        }
+        drawAll();
 
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
         glfwSwapBuffers(window);
-        if (preview)
-            glfwWaitEventsTimeout(.006);
 
         // FPS measurement
         double elapsed = now - fpsClock;
@@ -1104,7 +1032,6 @@ int main(int argc, char** argv)
     }
    
 
-    leaveCinema();
     releaseRendering();
     freegrid();
     freegpu();
@@ -1134,5 +1061,5 @@ int main(int argc, char** argv)
     glfwDestroyWindow(window);
     glfwTerminate();
 
-    return passed ? 0 : 2;
+    return 0;
 }
